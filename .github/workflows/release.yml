@@ -42,7 +42,7 @@ jobs:
           cmake -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build -j
       - name: Testes
-        run: ./build/test_dsp && ./build/test_midi_out && ./build/test_clap_host build/VirtualSynth.clap
+        run: ./build/test_dsp && ./build/test_midi_out && ./build/test_clap_host build/VirtualSynth.clap && ./build/test_gui_redraw
       - name: Validador oficial do CLAP (free-audio/clap-validator)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -128,8 +128,8 @@ jobs:
       - name: Compilar e testar
         run: |
           cmake -B build -G "MSYS Makefiles" -DCMAKE_BUILD_TYPE=Release -DSYNTH_VST3=OFF
-          cmake --build build -j --target test_dsp test_midi_out test_clap_host
-          ./build/test_dsp.exe && ./build/test_midi_out.exe && ./build/test_clap_host.exe build/VirtualSynth.clap
+          cmake --build build -j --target test_dsp test_midi_out test_clap_host test_gui_redraw
+          ./build/test_dsp.exe && ./build/test_midi_out.exe && ./build/test_clap_host.exe build/VirtualSynth.clap && ./build/test_gui_redraw.exe
 
   macos:
     timeout-minutes: 30
@@ -142,7 +142,7 @@ jobs:
                 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
           cmake --build build -j
       - name: Testes
-        run: ./build/test_dsp && ./build/test_midi_out && ./build/test_clap_host build/VirtualSynth.clap/Contents/MacOS/VirtualSynth
+        run: ./build/test_dsp && ./build/test_midi_out && ./build/test_clap_host build/VirtualSynth.clap/Contents/MacOS/VirtualSynth && ./build/test_gui_redraw
       - name: Montar o app
         run: |
           VERSION="${GITHUB_REF_NAME#v}"

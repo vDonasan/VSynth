@@ -36,7 +36,28 @@
 /* ------------------------------------------------------------------ */
 #define MAX_TEX 8
 
-typedef struct { unsigned char *px; int w, h; } Surface;
+/* Cada alvo (janela ou textura) guarda os comandos de desenho do quadro e,
+   no fim, redesenha só os blocos de TILE x TILE pixels cujo conjunto de
+   comandos mudou desde o quadro anterior (o resto da imagem já está certo). */
+#define TILE 32
+typedef struct Cmd Cmd;
+typedef struct {
+    unsigned char *px;
+    int w, h;
+    int cx0, cy0, cx1, cy1;          /* recorte ao rasterizar */
+    /* comandos do quadro atual */
+    Cmd  *cmd;
+    int   ncmd, capcmd;
+    char *text;
+    int   ntext, captext;
+    int   recording;
+    /* hash de cada bloco: quadro anterior e atual */
+    uint32_t *th_prev, *th_cur;
+    int   tw, tht, valid;            /* blocos na horizontal/vertical; th_prev vale? */
+    /* o que mudou no último quadro (bbox em pixels; vazio se x1 <= x0) */
+    int   dx0, dy0, dx1, dy1;
+    unsigned version;                /* conta os quadros que mudaram algo */
+} Surface;
 
 struct RlContext {
     int   win_w, win_h;
@@ -62,6 +83,7 @@ struct RlContext {
 };
 
 static RlContext *C = NULL;
+static void surface_free(Surface *s);
 
 RlContext *rls_create(void)
 {
@@ -76,8 +98,8 @@ RlContext *rls_create(void)
 void rls_destroy(RlContext *c)
 {
     if (!c) return;
-    free(c->fb.px);
-    for (int i = 0; i < MAX_TEX; i++) free(c->tex[i].px);
+    surface_free(&c->fb);
+    for (int i = 0; i < MAX_TEX; i++) surface_free(&c->tex[i]);
     if (C == c) C = NULL;
     free(c);
 }
@@ -169,6 +191,15 @@ const unsigned char *rls_framebuffer(RlContext *c, int *w, int *h)
 }
 int rls_cursor(RlContext *c) { return c->cursor; }
 
+bool rls_dirty(RlContext *c, int *x, int *y, int *w, int *h)
+{
+    *x = c->fb.dx0;
+    *y = c->fb.dy0;
+    *w = c->fb.dx1 - c->fb.dx0;
+    *h = c->fb.dy1 - c->fb.dy0;
+    return *w > 0 && *h > 0;
+}
+
 /* ------------------------------------------------------------------ */
 /* Tempo, janela, entrada                                              */
 /* ------------------------------------------------------------------ */
@@ -222,6 +253,20 @@ static void surface_size(Surface *s, int w, int h)
     s->px = calloc((size_t)w * h, 4);
     s->w = s->px ? w : 0;
     s->h = s->px ? h : 0;
+    s->cx0 = s->cy0 = 0;
+    s->cx1 = s->w;
+    s->cy1 = s->h;
+    s->valid = 0; /* tamanho novo: o próximo quadro redesenha tudo */
+}
+
+static void surface_free(Surface *s)
+{
+    free(s->px);
+    free(s->cmd);
+    free(s->text);
+    free(s->th_prev);
+    free(s->th_cur);
+    memset(s, 0, sizeof *s);
 }
 
 /* escala de coordenadas de desenho para pixels do alvo atual */
@@ -232,14 +277,213 @@ static float T(void)
     return s;
 }
 
-void ClearBackground(Color c)
+/* ------------------------------------------------------------------ */
+/* Comandos gravados                                                   */
+/* ------------------------------------------------------------------ */
+enum { CM_CLEAR, CM_RBOX, CM_RLINES, CM_CIRCLE, CM_RING, CM_LINE, CM_TRI, CM_TEXT, CM_TEX };
+struct Cmd {
+    int      type;
+    Color    col;
+    float    k;          /* pixels do alvo por unidade de desenho */
+    float    a[8];
+    void    *font;       /* CM_TEXT: FontImpl; CM_TEX: Surface de origem */
+    int      font_base, text;
+    int      x0, y0, x1, y1; /* pixels que o comando pode tocar */
+    uint32_t hash;
+};
+
+static void raster(Surface *s, const Cmd *c);
+static void text_px(Surface *s, const Cmd *c, const char *text);
+
+static uint32_t fnv(uint32_t h, const void *p, size_t n)
+{
+    const unsigned char *b = p;
+    while (n--) h = (h ^ *b++) * 16777619u;
+    return h;
+}
+
+/* grava (ou, sem gravação, desenha na hora) */
+static void emit(Cmd *c, const char *text)
 {
     Surface *s = C->target;
     if (!s || !s->px) return;
+    if (c->x1 <= c->x0 || c->y1 <= c->y0) { if (c->type != CM_CLEAR) return; }
+    if (!s->recording) { /* fora de um quadro: desenha na hora */
+        if (c->type == CM_TEXT) text_px(s, c, text);
+        else raster(s, c);
+        return;
+    }
+    if (s->ncmd == s->capcmd) {
+        int cap = s->capcmd ? s->capcmd * 2 : 1024;
+        Cmd *n = realloc(s->cmd, (size_t)cap * sizeof *n);
+        if (!n) return;
+        s->cmd = n;
+        s->capcmd = cap;
+    }
+    c->text = -1;
+    uint32_t h = fnv(2166136261u, &c->type, sizeof c->type);
+    h = fnv(h, &c->col, sizeof c->col);
+    h = fnv(h, &c->k, sizeof c->k);
+    h = fnv(h, c->a, sizeof c->a);
+    h = fnv(h, &c->font, sizeof c->font);
+    if (text) {
+        int len = (int)strlen(text) + 1;
+        if (s->ntext + len > s->captext) {
+            int cap = s->captext ? s->captext : 16384;
+            while (s->ntext + len > cap) cap *= 2;
+            char *n = realloc(s->text, (size_t)cap);
+            if (!n) return;
+            s->text = n;
+            s->captext = cap;
+        }
+        memcpy(s->text + s->ntext, text, (size_t)len);
+        c->text = s->ntext;
+        s->ntext += len;
+        h = fnv(h, text, (size_t)len);
+    }
+    if (c->type == CM_TEX && c->a[7] < 0.5f) { /* textura com escala: mudou algo, muda tudo o que ela cobre */
+        const Surface *src = c->font;
+        h = fnv(h, &src->version, sizeof src->version);
+    } /* (cópia 1:1: só os blocos da parte que mudou, ver end_target) */
+    c->hash = h;
+    s->cmd[s->ncmd++] = *c;
+}
+
+static void cmd_box(Cmd *c, float x0, float y0, float x1, float y1)
+{
+    c->x0 = (int)floorf(x0) - 2;
+    c->y0 = (int)floorf(y0) - 2;
+    c->x1 = (int)ceilf(x1) + 2;
+    c->y1 = (int)ceilf(y1) + 2;
+}
+
+static void begin_target(Surface *s)
+{
+    s->recording = 1;
+    s->ncmd = 0;
+    s->ntext = 0;
+}
+
+static inline void mix_tile(uint32_t *th, uint32_t h) { *th = (*th ^ h) * 2654435761u + 0x9e3779b9u; }
+
+/* fim do quadro neste alvo: acha os blocos que mudaram e redesenha só eles */
+static void end_target(Surface *s)
+{
+    if (!s->recording) return;
+    s->recording = 0;
+    s->dx0 = s->dy0 = 0;
+    s->dx1 = s->dy1 = 0;
+    if (!s->px) return;
+    int tw = (s->w + TILE - 1) / TILE, tht = (s->h + TILE - 1) / TILE;
+    if (tw != s->tw || tht != s->tht || !s->th_prev || !s->th_cur) {
+        free(s->th_prev);
+        free(s->th_cur);
+        s->th_prev = calloc((size_t)tw * tht, sizeof(uint32_t));
+        s->th_cur = calloc((size_t)tw * tht, sizeof(uint32_t));
+        s->tw = tw;
+        s->tht = tht;
+        s->valid = 0;
+        if (!s->th_prev || !s->th_cur) { s->tw = s->tht = 0; return; }
+    }
+    uint32_t *cur = s->th_cur;
+    for (int i = 0; i < tw * tht; i++) cur[i] = 0x811c9dc5u;
+    for (int i = 0; i < s->ncmd; i++) {
+        const Cmd *c = &s->cmd[i];
+        int tx0 = c->type == CM_CLEAR ? 0 : c->x0 / TILE, ty0 = c->type == CM_CLEAR ? 0 : c->y0 / TILE;
+        int tx1 = c->type == CM_CLEAR ? tw - 1 : (c->x1 - 1) / TILE, ty1 = c->type == CM_CLEAR ? tht - 1 : (c->y1 - 1) / TILE;
+        if (tx0 < 0) tx0 = 0;
+        if (ty0 < 0) ty0 = 0;
+        if (tx1 >= tw) tx1 = tw - 1;
+        if (ty1 >= tht) ty1 = tht - 1;
+        for (int ty = ty0; ty <= ty1; ty++)
+            for (int tx = tx0; tx <= tx1; tx++) mix_tile(&cur[ty * tw + tx], c->hash);
+    }
+    /* uma textura desenhada aqui que mudou: só os blocos que mostram a parte
+       que mudou (cópia 1:1) ou tudo o que ela cobre (com escala) */
+    for (int i = 0; i < s->ncmd; i++) {
+        const Cmd *c = &s->cmd[i];
+        if (c->type != CM_TEX) continue;
+        const Surface *src = c->font;
+        if (src->dx1 <= src->dx0) continue;
+        int bx0 = c->x0, by0 = c->y0, bx1 = c->x1, by1 = c->y1;
+        if (c->a[7] > 0.5f) { /* 1:1: a[0..1] origem, a[4..5] destino */
+            bx0 = src->dx0 - (int)c->a[0] + (int)c->a[4] - 1;
+            by0 = src->dy0 - (int)c->a[1] + (int)c->a[5] - 1;
+            bx1 = src->dx1 - (int)c->a[0] + (int)c->a[4] + 1;
+            by1 = src->dy1 - (int)c->a[1] + (int)c->a[5] + 1;
+        }
+        for (int ty = by0 / TILE; ty <= (by1 - 1) / TILE; ty++)
+            for (int tx = bx0 / TILE; tx <= (bx1 - 1) / TILE; tx++)
+                if (tx >= 0 && ty >= 0 && tx < tw && ty < tht) mix_tile(&cur[ty * tw + tx], src->version * 2246822519u + 1u);
+    }
+    int any = 0;
+    for (int ty = 0; ty < tht; ty++) {
+        int tx = 0;
+        while (tx < tw) {
+            if (s->valid && cur[ty * tw + tx] == s->th_prev[ty * tw + tx]) { tx++; continue; }
+            int run = tx;
+            while (run < tw && !(s->valid && cur[ty * tw + run] == s->th_prev[ty * tw + run])) run++;
+            /* redesenha [tx, run) desta faixa */
+            s->cx0 = tx * TILE;
+            s->cy0 = ty * TILE;
+            s->cx1 = run * TILE < s->w ? run * TILE : s->w;
+            s->cy1 = (ty + 1) * TILE < s->h ? (ty + 1) * TILE : s->h;
+            for (int i = 0; i < s->ncmd; i++) {
+                const Cmd *c = &s->cmd[i];
+                if (c->type != CM_CLEAR && (c->x1 <= s->cx0 || c->x0 >= s->cx1 || c->y1 <= s->cy0 || c->y0 >= s->cy1)) continue;
+                raster(s, c);
+            }
+            if (!any) { s->dx0 = s->cx0; s->dy0 = s->cy0; s->dx1 = s->cx1; s->dy1 = s->cy1; any = 1; }
+            else {
+                if (s->cx0 < s->dx0) s->dx0 = s->cx0;
+                if (s->cy0 < s->dy0) s->dy0 = s->cy0;
+                if (s->cx1 > s->dx1) s->dx1 = s->cx1;
+                if (s->cy1 > s->dy1) s->dy1 = s->cy1;
+            }
+            tx = run;
+        }
+    }
+    s->cx0 = s->cy0 = 0;
+    s->cx1 = s->w;
+    s->cy1 = s->h;
+#ifdef RLS_CHECK /* teste: o redesenho parcial tem que dar a mesma imagem que o completo */
+    {
+        extern long rls_check_bad, rls_check_frames;
+        Surface full = *s;
+        full.px = calloc((size_t)s->w * s->h, 4);
+        if (full.px) {
+            for (int i = 0; i < s->ncmd; i++) raster(&full, &s->cmd[i]);
+            long bad = 0;
+            for (size_t i = 0; i < (size_t)s->w * s->h * 4; i++) bad += full.px[i] != s->px[i];
+            rls_check_bad += bad;
+            rls_check_frames++;
+            free(full.px);
+        }
+    }
+#endif
+    uint32_t *t = s->th_prev;
+    s->th_prev = s->th_cur;
+    s->th_cur = t;
+    s->valid = 1;
+    if (any) s->version++;
+}
+
+void ClearBackground(Color c)
+{
+    Cmd m;
+    memset(&m, 0, sizeof m);
+    m.type = CM_CLEAR;
+    m.col = c;
+    emit(&m, NULL);
+}
+
+static void clear_px(Surface *s, Color c)
+{
     uint32_t v = (uint32_t)c.r | ((uint32_t)c.g << 8) | ((uint32_t)c.b << 16) | ((uint32_t)255 << 24);
-    uint32_t *p = (uint32_t *)s->px;
-    size_t n = (size_t)s->w * s->h;
-    for (size_t i = 0; i < n; i++) p[i] = v;
+    for (int y = s->cy0; y < s->cy1; y++) {
+        uint32_t *p = (uint32_t *)s->px + (size_t)y * s->w;
+        for (int x = s->cx0; x < s->cx1; x++) p[x] = v;
+    }
 }
 
 void BeginDrawing(void)
@@ -248,8 +492,14 @@ void BeginDrawing(void)
     C->target = &C->fb;
     C->zoom = 1.0f;
     C->in_drawing = 1;
+    begin_target(&C->fb);
 }
-void EndDrawing(void) { C->in_drawing = 0; C->target = NULL; }
+void EndDrawing(void)
+{
+    end_target(&C->fb);
+    C->in_drawing = 0;
+    C->target = NULL;
+}
 void BeginMode2D(Camera2D cam) { C->zoom = cam.zoom > 0 ? cam.zoom : 1.0f; }
 void EndMode2D(void) { C->zoom = 1.0f; }
 
@@ -273,15 +523,20 @@ void UnloadRenderTexture(RenderTexture2D t)
     if (t.id < 1 || t.id > MAX_TEX) return;
     Surface *s = &C->tex[t.id - 1];
     if (C->target == s) C->target = NULL;
-    free(s->px);
-    memset(s, 0, sizeof *s);
+    surface_free(s);
 }
 void BeginTextureMode(RenderTexture2D t)
 {
     C->target = (t.id >= 1 && t.id <= MAX_TEX) ? &C->tex[t.id - 1] : NULL;
     C->zoom = 1.0f;
+    if (C->target) begin_target(C->target);
 }
-void EndTextureMode(void) { C->target = C->in_drawing ? &C->fb : NULL; C->zoom = 1.0f; }
+void EndTextureMode(void)
+{
+    if (C->target && C->target != &C->fb) end_target(C->target);
+    C->target = C->in_drawing ? &C->fb : NULL;
+    C->zoom = 1.0f;
+}
 void SetTextureFilter(Texture2D t, int f) { (void)t; (void)f; }
 
 /* cópia (com escala bilinear) de uma textura para o alvo; a altura
@@ -290,33 +545,53 @@ void DrawTexturePro(Texture2D t, Rectangle src, Rectangle dst, Vector2 origin, f
 {
     (void)origin; (void)rot; (void)tint;
     if (t.id < 1 || t.id > MAX_TEX || !C->target) return;
-    Surface *s = &C->tex[t.id - 1], *d = C->target;
-    if (!s->px || !d->px) return;
+    Surface *sf = &C->tex[t.id - 1];
+    if (!sf->px) return;
     float k = T();
-    float sx0 = src.x, sy0 = src.y, sw = fabsf(src.width), sh = fabsf(src.height);
-    int dx0 = (int)lroundf(dst.x * k), dy0 = (int)lroundf(dst.y * k);
-    int dw = (int)lroundf(dst.width * k), dh = (int)lroundf(dst.height * k);
+    Cmd m;
+    memset(&m, 0, sizeof m);
+    m.type = CM_TEX;
+    m.font = sf;
+    m.k = k;
+    m.a[0] = src.x; m.a[1] = src.y; m.a[2] = fabsf(src.width); m.a[3] = fabsf(src.height);
+    m.a[4] = (float)lroundf(dst.x * k); m.a[5] = (float)lroundf(dst.y * k);
+    m.a[6] = (float)lroundf(dst.width * k);
+    float dh = (float)lroundf(dst.height * k);
+    m.a[7] = (m.a[6] == (float)(int)m.a[2] && dh == (float)(int)m.a[3]) ? 1.0f : 0.0f; /* 1:1? */
+    m.font_base = (int)dh;
+    m.x0 = (int)m.a[4]; m.y0 = (int)m.a[5];
+    m.x1 = m.x0 + (int)m.a[6]; m.y1 = m.y0 + (int)dh;
+    emit(&m, NULL);
+}
+
+static void tex_px(Surface *d, const Cmd *c)
+{
+    const Surface *s = c->font;
+    if (!s->px) return;
+    float sx0 = c->a[0], sy0 = c->a[1], sw = c->a[2], sh = c->a[3];
+    int dx0 = (int)c->a[4], dy0 = (int)c->a[5], dw = (int)c->a[6], dh = c->font_base;
     if (dw <= 0 || dh <= 0) return;
-    if (dw == (int)sw && dh == (int)sh) { /* 1:1 */
-        for (int y = 0; y < dh; y++) {
-            int ty = dy0 + y;
-            if (ty < 0 || ty >= d->h) continue;
-            int x0 = dx0 < 0 ? -dx0 : 0, x1 = dx0 + dw > d->w ? d->w - dx0 : dw;
-            if (x1 <= x0) continue;
-            memcpy(d->px + ((size_t)ty * d->w + dx0 + x0) * 4, s->px + ((size_t)(sy0 + y) * s->w + (int)sx0 + x0) * 4, (size_t)(x1 - x0) * 4);
+    int yb0 = d->cy0 - dy0 > 0 ? d->cy0 - dy0 : 0, yb1 = d->cy1 - dy0 < dh ? d->cy1 - dy0 : dh;
+    int xb0 = d->cx0 - dx0 > 0 ? d->cx0 - dx0 : 0, xb1 = d->cx1 - dx0 < dw ? d->cx1 - dx0 : dw;
+    if (yb1 <= yb0 || xb1 <= xb0) return;
+    if (c->a[7] > 0.5f) { /* 1:1 */
+        for (int y = yb0; y < yb1; y++) {
+            int ty = dy0 + y, sy = (int)sy0 + y, sx = (int)sx0 + xb0;
+            if (sy < 0 || sy >= s->h || sx < 0) continue;
+            int n = xb1 - xb0;
+            if (sx + n > s->w) n = s->w - sx;
+            if (n > 0) memcpy(d->px + ((size_t)ty * d->w + dx0 + xb0) * 4, s->px + ((size_t)sy * s->w + sx) * 4, (size_t)n * 4);
         }
         return;
     }
-    for (int y = 0; y < dh; y++) {
+    for (int y = yb0; y < yb1; y++) {
         int ty = dy0 + y;
-        if (ty < 0 || ty >= d->h) continue;
         float fy = sy0 + (y + 0.5f) * sh / dh - 0.5f;
         int y0 = (int)floorf(fy);
         float wy = fy - y0;
         int ya = y0 < 0 ? 0 : (y0 >= s->h ? s->h - 1 : y0), yb = y0 + 1 >= s->h ? s->h - 1 : (y0 + 1 < 0 ? 0 : y0 + 1);
-        for (int x = 0; x < dw; x++) {
+        for (int x = xb0; x < xb1; x++) {
             int tx = dx0 + x;
-            if (tx < 0 || tx >= d->w) continue;
             float fx = sx0 + (x + 0.5f) * sw / dw - 0.5f;
             int x0 = (int)floorf(fx);
             float wx = fx - x0;
@@ -324,9 +599,9 @@ void DrawTexturePro(Texture2D t, Rectangle src, Rectangle dst, Vector2 origin, f
             const unsigned char *p00 = s->px + ((size_t)ya * s->w + xa) * 4, *p01 = s->px + ((size_t)ya * s->w + xb) * 4;
             const unsigned char *p10 = s->px + ((size_t)yb * s->w + xa) * 4, *p11 = s->px + ((size_t)yb * s->w + xb) * 4;
             unsigned char *o = d->px + ((size_t)ty * d->w + tx) * 4;
-            for (int c = 0; c < 3; c++) {
-                float a = p00[c] + (p01[c] - p00[c]) * wx, b = p10[c] + (p11[c] - p10[c]) * wx;
-                o[c] = (unsigned char)(a + (b - a) * wy + 0.5f);
+            for (int k = 0; k < 3; k++) {
+                float a = p00[k] + (p01[k] - p00[k]) * wx, b = p10[k] + (p11[k] - p10[k]) * wx;
+                o[k] = (unsigned char)(a + (b - a) * wy + 0.5f);
             }
             o[3] = 255;
         }
@@ -385,15 +660,15 @@ static inline void blend(Surface *s, int x, int y, Color c, float cov)
 
 static inline float clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
 
-/* caixa de pixels que cobre [x0,x1)x[y0,y1) (já em pixels), cortada no alvo */
+/* caixa de pixels que cobre [x0,x1)x[y0,y1) (já em pixels), cortada no recorte */
 static bool bbox(Surface *s, float x0, float y0, float x1, float y1, int *ix0, int *iy0, int *ix1, int *iy1)
 {
     *ix0 = (int)floorf(x0); *iy0 = (int)floorf(y0);
     *ix1 = (int)ceilf(x1);  *iy1 = (int)ceilf(y1);
-    if (*ix0 < 0) *ix0 = 0;
-    if (*iy0 < 0) *iy0 = 0;
-    if (*ix1 > s->w) *ix1 = s->w;
-    if (*iy1 > s->h) *iy1 = s->h;
+    if (*ix0 < s->cx0) *ix0 = s->cx0;
+    if (*iy0 < s->cy0) *iy0 = s->cy0;
+    if (*ix1 > s->cx1) *ix1 = s->cx1;
+    if (*iy1 > s->cy1) *iy1 = s->cy1;
     return *ix1 > *ix0 && *iy1 > *iy0;
 }
 
@@ -406,12 +681,9 @@ static inline float sd_rbox(float px, float py, float cx, float cy, float hw, fl
     return sqrtf(ox * ox + oy * oy) + (in < 0 ? in : 0) - r;
 }
 
-static void fill_rbox(float x, float y, float w, float h, float r, Color c)
+/* retângulo (cantos redondos opcionais), já em pixels */
+static void rbox_px(Surface *s, float x, float y, float w, float h, float r, Color c)
 {
-    Surface *s = C->target;
-    if (!s || !s->px || c.a == 0 || w <= 0 || h <= 0) return;
-    float k = T();
-    x *= k; y *= k; w *= k; h *= k; r *= k;
     if (r > w / 2) r = w / 2;
     if (r > h / 2) r = h / 2;
     if (r < 0) r = 0;
@@ -450,6 +722,20 @@ static void fill_rbox(float x, float y, float w, float h, float r, Color c)
     }
 }
 
+static void fill_rbox(float x, float y, float w, float h, float r, Color c)
+{
+    if (!C->target || c.a == 0 || w <= 0 || h <= 0) return;
+    float k = T();
+    Cmd m;
+    memset(&m, 0, sizeof m);
+    m.type = CM_RBOX;
+    m.col = c;
+    m.k = k;
+    m.a[0] = x * k; m.a[1] = y * k; m.a[2] = w * k; m.a[3] = h * k; m.a[4] = r * k;
+    cmd_box(&m, m.a[0] - 1, m.a[1] - 1, m.a[0] + m.a[2] + 1, m.a[1] + m.a[3] + 1);
+    emit(&m, NULL);
+}
+
 void DrawRectangle(int x, int y, int w, int h, Color c) { fill_rbox((float)x, (float)y, (float)w, (float)h, 0, c); }
 void DrawRectangleRec(Rectangle r, Color c) { fill_rbox(r.x, r.y, r.width, r.height, 0, c); }
 
@@ -469,24 +755,33 @@ void DrawRectangleRounded(Rectangle r, float roundness, int seg, Color c)
 void DrawRectangleRoundedLinesEx(Rectangle r, float roundness, int seg, float thick, Color c)
 {
     (void)seg;
-    Surface *s = C->target;
-    if (!s || !s->px || c.a == 0 || thick <= 0) return;
-    float k = T(), rad = radius_of(r, roundness) * k, t = thick * k;
-    float x = r.x * k, y = r.y * k, w = r.width * k, h = r.height * k;
+    if (!C->target || c.a == 0 || thick <= 0) return;
+    float k = T();
+    Cmd m;
+    memset(&m, 0, sizeof m);
+    m.type = CM_RLINES;
+    m.col = c;
+    m.k = k;
+    m.a[0] = r.x * k; m.a[1] = r.y * k; m.a[2] = r.width * k; m.a[3] = r.height * k;
+    m.a[4] = radius_of(r, roundness) * k; m.a[5] = thick * k;
+    cmd_box(&m, m.a[0] - m.a[5] - 1, m.a[1] - m.a[5] - 1, m.a[0] + m.a[2] + m.a[5] + 1, m.a[1] + m.a[3] + m.a[5] + 1);
+    emit(&m, NULL);
+}
+
+static void rlines_px(Surface *s, const float *a, Color c)
+{
+    float x = a[0], y = a[1], w = a[2], h = a[3], rad = a[4], t = a[5];
     int x0, y0, x1, y1;
     if (!bbox(s, x - t - 1, y - t - 1, x + w + t + 1, y + h + t + 1, &x0, &y0, &x1, &y1)) return;
     float cx = x + w / 2, cy = y + h / 2;
+    /* bem dentro (longe da borda e dos cantos): nada a desenhar */
+    int in0 = (int)ceilf(x + 1 - 0.5f), in1 = (int)floorf(x + w - 1 - 0.5f); /* fx em (x+1, x+w-1) */
     for (int py = y0; py < y1; py++) {
         float fy = py + 0.5f;
         bool mid = fy > y + rad + 1 && fy < y + h - rad - 1;
         for (int px = x0; px < x1; px++) {
+            if (mid && px >= in0 && px <= in1) { px = in1; continue; }
             float fx = px + 0.5f;
-            /* bem dentro: nada a desenhar */
-            if (mid && fx > x + 1 && fx < x + w - 1) {
-                int skip = (int)(x + w - 2);
-                if (skip > px) px = skip; /* só pula para a frente */
-                continue;
-            }
             float outer = clamp01(0.5f - sd_rbox(fx, fy, cx, cy, w / 2 + t, h / 2 + t, rad > 0 ? rad + t : 0));
             float inner = clamp01(0.5f - sd_rbox(fx, fy, cx, cy, w / 2, h / 2, rad));
             blend(s, px, py, c, outer - inner);
@@ -496,9 +791,21 @@ void DrawRectangleRoundedLinesEx(Rectangle r, float roundness, int seg, float th
 
 void DrawCircleV(Vector2 c0, float radius, Color col)
 {
-    Surface *s = C->target;
-    if (!s || !s->px || col.a == 0 || radius <= 0) return;
-    float k = T(), cx = c0.x * k, cy = c0.y * k, r = radius * k;
+    if (!C->target || col.a == 0 || radius <= 0) return;
+    float k = T();
+    Cmd m;
+    memset(&m, 0, sizeof m);
+    m.type = CM_CIRCLE;
+    m.col = col;
+    m.k = k;
+    m.a[0] = c0.x * k; m.a[1] = c0.y * k; m.a[2] = radius * k;
+    cmd_box(&m, m.a[0] - m.a[2] - 1, m.a[1] - m.a[2] - 1, m.a[0] + m.a[2] + 1, m.a[1] + m.a[2] + 1);
+    emit(&m, NULL);
+}
+
+static void circle_px(Surface *s, const float *a, Color col)
+{
+    float cx = a[0], cy = a[1], r = a[2];
     int x0, y0, x1, y1;
     if (!bbox(s, cx - r - 1, cy - r - 1, cx + r + 1, cy + r + 1, &x0, &y0, &x1, &y1)) return;
     for (int py = y0; py < y1; py++)
@@ -511,11 +818,23 @@ void DrawCircleV(Vector2 c0, float radius, Color col)
 void DrawRing(Vector2 c0, float inner, float outer, float start, float end, int seg, Color col)
 {
     (void)seg;
-    Surface *s = C->target;
-    if (!s || !s->px || col.a == 0 || start == end) return;
+    if (!C->target || col.a == 0 || start == end) return;
     if (start > end) { float t = start; start = end; end = t; }
     if (inner > outer) { float t = inner; inner = outer; outer = t; }
-    float k = T(), cx = c0.x * k, cy = c0.y * k, ri = inner * k, ro = outer * k;
+    float k = T();
+    Cmd m;
+    memset(&m, 0, sizeof m);
+    m.type = CM_RING;
+    m.col = col;
+    m.k = k;
+    m.a[0] = c0.x * k; m.a[1] = c0.y * k; m.a[2] = inner * k; m.a[3] = outer * k; m.a[4] = start; m.a[5] = end;
+    cmd_box(&m, m.a[0] - m.a[3] - 1, m.a[1] - m.a[3] - 1, m.a[0] + m.a[3] + 1, m.a[1] + m.a[3] + 1);
+    emit(&m, NULL);
+}
+
+static void ring_px(Surface *s, const float *a, Color col)
+{
+    float cx = a[0], cy = a[1], ri = a[2], ro = a[3], start = a[4], end = a[5];
     float span = end - start;
     bool full = span >= 360.0f;
     int x0, y0, x1, y1;
@@ -526,8 +845,8 @@ void DrawRing(Vector2 c0, float inner, float outer, float start, float end, int 
             float d = fmaxf(ri - dist, dist - ro);
             if (d > 1.0f) continue;
             if (!full) {
-                float a = atan2f(dy, dx) * RAD2DEG;
-                float rel = fmodf(a - start, 360.0f);
+                float an = atan2f(dy, dx) * RAD2DEG;
+                float rel = fmodf(an - start, 360.0f);
                 if (rel < 0) rel += 360.0f;
                 float da; /* distância angular até a borda, em graus (negativa = dentro) */
                 if (rel <= span) da = -fminf(rel, span - rel);
@@ -541,9 +860,22 @@ void DrawRing(Vector2 c0, float inner, float outer, float start, float end, int 
 
 void DrawLineEx(Vector2 a, Vector2 b, float thick, Color col)
 {
-    Surface *s = C->target;
-    if (!s || !s->px || col.a == 0 || thick <= 0) return;
-    float k = T(), ax = a.x * k, ay = a.y * k, bx = b.x * k, by = b.y * k, ht = thick * k / 2;
+    if (!C->target || col.a == 0 || thick <= 0) return;
+    float k = T();
+    Cmd m;
+    memset(&m, 0, sizeof m);
+    m.type = CM_LINE;
+    m.col = col;
+    m.k = k;
+    m.a[0] = a.x * k; m.a[1] = a.y * k; m.a[2] = b.x * k; m.a[3] = b.y * k; m.a[4] = thick * k / 2;
+    float ht = m.a[4];
+    cmd_box(&m, fminf(m.a[0], m.a[2]) - ht - 1, fminf(m.a[1], m.a[3]) - ht - 1, fmaxf(m.a[0], m.a[2]) + ht + 1, fmaxf(m.a[1], m.a[3]) + ht + 1);
+    emit(&m, NULL);
+}
+
+static void line_px(Surface *s, const float *p, Color col)
+{
+    float ax = p[0], ay = p[1], bx = p[2], by = p[3], ht = p[4];
     float ux = bx - ax, uy = by - ay, len = sqrtf(ux * ux + uy * uy);
     if (len < 1e-4f) return;
     ux /= len; uy /= len;
@@ -563,16 +895,29 @@ void DrawLineEx(Vector2 a, Vector2 b, float thick, Color col)
 
 void DrawTriangle(Vector2 a, Vector2 b, Vector2 c, Color col)
 {
-    Surface *s = C->target;
-    if (!s || !s->px || col.a == 0) return;
+    if (!C->target || col.a == 0) return;
     float k = T();
-    float P[3][2] = {{a.x * k, a.y * k}, {b.x * k, b.y * k}, {c.x * k, c.y * k}};
+    Cmd m;
+    memset(&m, 0, sizeof m);
+    m.type = CM_TRI;
+    m.col = col;
+    m.k = k;
+    m.a[0] = a.x * k; m.a[1] = a.y * k; m.a[2] = b.x * k; m.a[3] = b.y * k; m.a[4] = c.x * k; m.a[5] = c.y * k;
+    float mnx = fminf(m.a[0], fminf(m.a[2], m.a[4])), mxx = fmaxf(m.a[0], fmaxf(m.a[2], m.a[4]));
+    float mny = fminf(m.a[1], fminf(m.a[3], m.a[5])), mxy = fmaxf(m.a[1], fmaxf(m.a[3], m.a[5]));
+    cmd_box(&m, mnx - 1, mny - 1, mxx + 1, mxy + 1);
+    emit(&m, NULL);
+}
+
+static void tri_px(Surface *s, const float *q, Color col)
+{
+    float P[3][2] = {{q[0], q[1]}, {q[2], q[3]}, {q[4], q[5]}};
     float area = (P[1][0] - P[0][0]) * (P[2][1] - P[0][1]) - (P[1][1] - P[0][1]) * (P[2][0] - P[0][0]);
     if (fabsf(area) < 1e-6f) return;
     float sg = area > 0 ? 1.0f : -1.0f, E[3][3];
     for (int i = 0; i < 3; i++) {
-        float *p = P[i], *q = P[(i + 1) % 3];
-        float nx = -(q[1] - p[1]) * sg, ny = (q[0] - p[0]) * sg, l = sqrtf(nx * nx + ny * ny);
+        float *p = P[i], *n = P[(i + 1) % 3];
+        float nx = -(n[1] - p[1]) * sg, ny = (n[0] - p[0]) * sg, l = sqrtf(nx * nx + ny * ny);
         /* normal para fora: distância positiva fora */
         E[i][0] = -nx / l; E[i][1] = -ny / l; E[i][2] = -(E[i][0] * p[0] + E[i][1] * p[1]);
     }
@@ -580,12 +925,24 @@ void DrawTriangle(Vector2 a, Vector2 b, Vector2 c, Color col)
     float mnx = fminf(P[0][0], fminf(P[1][0], P[2][0])), mxx = fmaxf(P[0][0], fmaxf(P[1][0], P[2][0]));
     float mny = fminf(P[0][1], fminf(P[1][1], P[2][1])), mxy = fmaxf(P[0][1], fmaxf(P[1][1], P[2][1]));
     if (!bbox(s, mnx - 1, mny - 1, mxx + 1, mxy + 1, &x0, &y0, &x1, &y1)) return;
-    for (int py = y0; py < y1; py++)
-        for (int px = x0; px < x1; px++) {
-            float fx = px + 0.5f, fy = py + 0.5f, d = -1e9f;
+    for (int py = y0; py < y1; py++) {
+        float fy = py + 0.5f;
+        /* faixa da linha onde o triângulo pode estar (com a borda de 1 px) */
+        int lo = x0, hi = x1;
+        for (int i = 0; i < 3; i++) {
+            float ex = E[i][0], ey = E[i][1] * fy + E[i][2]; /* d = ex*fx + ey <= 1 */
+            if (ex > 1e-6f) { float lim = (1.0f - ey) / ex - 0.5f; int l = (int)floorf(lim) + 1; if (l < hi) hi = l; }
+            else if (ex < -1e-6f) { float lim = (1.0f - ey) / ex - 0.5f; int l = (int)ceilf(lim) - 1; if (l > lo) lo = l; }
+            else if (ey > 1.0f) { lo = hi; break; }
+        }
+        if (lo < x0) lo = x0;
+        if (hi > x1) hi = x1;
+        for (int px = lo; px < hi; px++) {
+            float fx = px + 0.5f, d = -1e9f;
             for (int i = 0; i < 3; i++) d = fmaxf(d, E[i][0] * fx + E[i][1] * fy + E[i][2]);
             blend(s, px, py, col, clamp01(0.5f - d));
         }
+    }
 }
 
 Color Fade(Color c, float a)
@@ -698,9 +1055,29 @@ static int utf8_next(const char **s)
 void DrawTextEx(Font f, const char *text, Vector2 pos, float size, float spacing, Color col)
 {
     FontImpl *fi = f.impl;
-    Surface *s = C->target;
-    if (!fi || !s || !s->px || !text || f.baseSize <= 0) return;
-    float k = T(), sf = size / f.baseSize, gk = sf * k; /* pixels do alvo por pixel do glifo */
+    if (!fi || !C->target || !text || !*text || f.baseSize <= 0 || col.a == 0) return;
+    float k = T();
+    Vector2 m = MeasureTextEx(f, text, size, spacing);
+    Cmd c;
+    memset(&c, 0, sizeof c);
+    c.type = CM_TEXT;
+    c.col = col;
+    c.k = k;
+    c.font = fi;
+    c.font_base = f.baseSize;
+    c.a[0] = pos.x; c.a[1] = pos.y; c.a[2] = size; c.a[3] = spacing;
+    float pad = size * 0.5f + 2;
+    cmd_box(&c, (pos.x - pad) * k, (pos.y - pad) * k, (pos.x + m.x + pad) * k, (pos.y + m.y + pad) * k);
+    emit(&c, text);
+}
+
+static void text_px(Surface *s, const Cmd *c, const char *text)
+{
+    FontImpl *fi = c->font;
+    Vector2 pos = {c->a[0], c->a[1]};
+    float size = c->a[2], spacing = c->a[3], k = c->k;
+    Color col = c->col;
+    float sf = size / c->font_base, gk = sf * k; /* pixels do alvo por pixel do glifo */
     float pen = 0, line = 0;
     while (*text) {
         int cp = utf8_next(&text);
@@ -712,10 +1089,10 @@ void DrawTextEx(Font f, const char *text, Vector2 pos, float size, float spacing
                 int ox = (int)lroundf(gx), oy = (int)lroundf(gy);
                 for (int y = 0; y < g->h; y++) {
                     int ty = oy + y;
-                    if (ty < 0 || ty >= s->h) continue;
+                    if (ty < s->cy0 || ty >= s->cy1) continue;
                     for (int x = 0; x < g->w; x++) {
                         int tx = ox + x;
-                        if (tx < 0 || tx >= s->w) continue;
+                        if (tx < s->cx0 || tx >= s->cx1) continue;
                         unsigned char a = g->bmp[y * g->w + x];
                         if (a) blend(s, tx, ty, col, a / 255.0f);
                     }
@@ -725,11 +1102,11 @@ void DrawTextEx(Font f, const char *text, Vector2 pos, float size, float spacing
                 int ox = (int)floorf(gx), oy = (int)floorf(gy);
                 for (int y = 0; y < h; y++) {
                     int ty = oy + y;
-                    if (ty < 0 || ty >= s->h) continue;
+                    if (ty < s->cy0 || ty >= s->cy1) continue;
                     float sy = (ty + 0.5f - gy) / gk - 0.5f;
                     for (int x = 0; x < w; x++) {
                         int tx = ox + x;
-                        if (tx < 0 || tx >= s->w) continue;
+                        if (tx < s->cx0 || tx >= s->cx1) continue;
                         float sx = (tx + 0.5f - gx) / gk - 0.5f;
                         int x0 = (int)floorf(sx), y0 = (int)floorf(sy);
                         float wx = sx - x0, wy = sy - y0, acc = 0;
@@ -745,6 +1122,22 @@ void DrawTextEx(Font f, const char *text, Vector2 pos, float size, float spacing
             }
         }
         pen += g->adv * sf + spacing;
+    }
+}
+
+/* desenha um comando gravado, dentro do recorte atual do alvo */
+static void raster(Surface *s, const Cmd *c)
+{
+    switch (c->type) {
+    case CM_CLEAR:  clear_px(s, c->col); break;
+    case CM_RBOX:   rbox_px(s, c->a[0], c->a[1], c->a[2], c->a[3], c->a[4], c->col); break;
+    case CM_RLINES: rlines_px(s, c->a, c->col); break;
+    case CM_CIRCLE: circle_px(s, c->a, c->col); break;
+    case CM_RING:   ring_px(s, c->a, c->col); break;
+    case CM_LINE:   line_px(s, c->a, c->col); break;
+    case CM_TRI:    tri_px(s, c->a, c->col); break;
+    case CM_TEXT:   if (c->text >= 0) text_px(s, c, s->text + c->text); break;
+    case CM_TEX:    tex_px(s, c); break;
     }
 }
 

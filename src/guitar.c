@@ -95,24 +95,33 @@ static int present_notes(const Guitar *g, const float *cand, int n, float *out)
 }
 
 /* Energia do histórico em f Hz no trecho [from, to) (Goertzel com janela de Hann) */
-static float goertzel(const Guitar *g, float f, unsigned from, unsigned to)
+/* Goertzel (energia numa frequência) com janela de Hann, para os
+   harmônicos h*f0, h = 1..nh, numa passada só pelo trecho [from, to) */
+static void goertzel_harm(const Guitar *g, float f0, int nh, unsigned from, unsigned to, float *out)
 {
-    float w = 6.2831853f * f / g->sr, c = 2.0f * cosf(w), s1 = 0.0f, s2 = 0.0f;
+    float c[8] = {0}, s1[8] = {0}, s2[8] = {0};
+    for (int h = 0; h < nh; h++) c[h] = 2.0f * cosf(6.2831853f * (float)(h + 1) * f0 / g->sr);
     unsigned n = to - from;
+    /* janela de Hann: tabelas prontas para os dois tamanhos de sempre */
+    const float *tab = n == 1024 ? g->hann1024 : n == 768 ? g->hann768 : NULL;
     for (unsigned i = 0; i < n; i++) {
-        float win = 0.5f - 0.5f * cosf(6.2831853f * (float)i / (float)n);
-        float s0 = win * g->hist[(from + i) & (GTR_HIST - 1)] + c * s1 - s2;
-        s2 = s1;
-        s1 = s0;
+        float win = tab ? tab[i] : 0.5f - 0.5f * cosf(6.2831853f * (float)i / (float)n);
+        float x = win * g->hist[(from + i) & (GTR_HIST - 1)];
+        for (int h = 0; h < 8; h++) { /* 8 fixos: o compilador vetoriza */
+            float s0 = x + c[h] * s1[h] - s2[h];
+            s2[h] = s1[h];
+            s1[h] = s0;
+        }
     }
-    return (s1 * s1 + s2 * s2 - c * s1 * s2) / ((float)n * (float)n);
+    for (int h = 0; h < nh; h++)
+        out[h] = (s1[h] * s1[h] + s2[h] * s2[h] - c[h] * s1[h] * s2[h]) / ((float)n * (float)n);
 }
 
 /* A nota nova é uma oitava (ou quinta, ou duas oitavas) de uma corda que
    está soando? O pente cancela as duas juntas, mas quando ela entra só os
    harmônicos múltiplos de k da nota antiga ganham força; os outros seguem
    caindo. Devolve a frequência da nota nova, ou 0. */
-static float harmonic_newcomer(const Guitar *g, unsigned end)
+static float harmonic_newcomer(Guitar *g, unsigned end)
 {
     unsigned pre_to = g->pick_abs > 96 ? g->pick_abs - 96 : 0, pre_from = pre_to > 1024 ? pre_to - 1024 : 0;
     unsigned post_from = end - 768;
@@ -120,14 +129,25 @@ static float harmonic_newcomer(const Guitar *g, unsigned end)
     /* crescimento em cada harmônico das notas que soavam */
     float fr[GTR_RING_MAX + 1][9], gr[GTR_RING_MAX + 1][9];
     int nh[GTR_RING_MAX + 1];
+    /* o trecho antes da palhetada não muda durante o ataque: guardado */
+    int same = g->nc_pick == g->pick_abs && g->nc_n == g->n_att;
+    for (int r = 0; r < g->n_att && same; r++) same = g->nc_p[r] == g->att_p[r];
     for (int r = 0; r < g->n_att; r++) {
         float f0 = g->sr / g->att_p[r];
         nh[r] = 0;
-        for (int h = 1; h <= 8 && h * f0 < 1500.0f; h++) {
-            float pre = goertzel(g, h * f0, pre_from, pre_to) + 1e-12f;
-            fr[r][nh[r]] = h * f0;
-            gr[r][nh[r]++] = goertzel(g, h * f0, post_from, end) / pre;
+        while (nh[r] < 8 && (nh[r] + 1) * f0 < 1500.0f) nh[r]++;
+        if (!same) goertzel_harm(g, f0, nh[r], pre_from, pre_to, g->nc_pre[r]);
+        float post[8];
+        goertzel_harm(g, f0, nh[r], post_from, end, post);
+        for (int h = 0; h < nh[r]; h++) {
+            fr[r][h] = (h + 1) * f0;
+            gr[r][h] = post[h] / (g->nc_pre[r][h] + 1e-12f);
         }
+    }
+    if (!same) {
+        g->nc_pick = g->pick_abs;
+        g->nc_n = g->n_att;
+        for (int r = 0; r < g->n_att; r++) g->nc_p[r] = g->att_p[r];
     }
     float best_hz = 0.0f, best = 0.0f;
     for (int r = 0; r < g->n_att; r++)
@@ -460,10 +480,11 @@ void guitar_reset(Guitar *g)
     memset(g->cwin, 0, sizeof g->cwin);
     g->hist_pos = 0;
     g->n_ring = g->n_cancel = g->n_att = 0;
+    g->nc_n = -1; /* nada guardado */
     g->held_present = 0;
-    for (int t = 0; t <= g->yin.tau_max; t++) g->yin.acc[t] = 0;
-    for (int t = 0; t <= g->yin_mid.tau_max; t++) g->yin_mid.acc[t] = 0;
-    for (int t = 0; t <= g->yin_short.tau_max; t++) g->yin_short.acc[t] = 0;
+    yin_clear(&g->yin);
+    yin_clear(&g->yin_mid);
+    yin_clear(&g->yin_short);
     g->env = g->hf_env = g->hp1 = g->hp2 = 0.0f;
     for (int i = 0; i < 8; i++) g->hf_hist[i] = -120.0f;
     for (int i = 0; i < 6; i++) g->db_hist[i] = -120.0f;
@@ -500,6 +521,8 @@ int guitar_init(Guitar *g, float sr, EventQueue *q)
     atomic_init(&g->level, 0.0f);
     atomic_init(&g->calib_left, 0);
     memset(g->calib_hist, 0, sizeof g->calib_hist);
+    for (int i = 0; i < 1024; i++) g->hann1024[i] = 0.5f - 0.5f * cosf(6.2831853f * (float)i / 1024.0f);
+    for (int i = 0; i < 768; i++) g->hann768[i] = 0.5f - 0.5f * cosf(6.2831853f * (float)i / 768.0f);
     if (yin_init(&g->yin, sr, PITCH_WINDOW, PITCH_FMIN, PITCH_FMAX, PITCH_THRESHOLD) < 0) return -1;
     if (yin_init(&g->yin_short, sr, PITCH_SHORT_WINDOW, PITCH_SHORT_FMIN, PITCH_FMAX, PITCH_THRESHOLD) < 0) return -1;
     if (yin_init(&g->yin_mid, sr, PITCH_MID_WINDOW, PITCH_MID_FMIN, PITCH_FMAX, PITCH_THRESHOLD) < 0) return -1;

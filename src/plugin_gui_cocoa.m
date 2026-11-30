@@ -202,7 +202,11 @@ void plugwin_tick(PlugWin *p)
     rls_new_frame(p->ctx);
     p->frame(p->user);
     rls_bind(old);
-    [p->view setNeedsDisplay:YES];
+    int x, y, w, h;
+    if (!rls_dirty(p->ctx, &x, &y, &w, &h)) return; /* nada mudou: nada a redesenhar */
+    float ratio = p->view.window ? (float)p->view.window.backingScaleFactor : 1.0f;
+    /* a view é "flipped" (y para baixo), como o framebuffer */
+    [p->view setNeedsDisplayInRect:NSMakeRect(x / ratio - 1, y / ratio - 1, w / ratio + 2, h / ratio + 2)];
 }
 
 void plugwin_keyboard(PlugWin *p, bool want)

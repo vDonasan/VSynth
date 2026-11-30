@@ -23,16 +23,28 @@ typedef struct {
     float *d;         /* diferença normalizada (CMNDF): escolhe o período */
     float *raw;       /* diferença bruta: usada no ajuste fino (sem viés) */
     double *acc;      /* diferença bruta mantida passo a passo (yin_slide) */
+    /* yin_slide soma os termos em blocos de 16 amostras (float, vetorizado),
+       alinhados pela posição absoluta da amostra; cada bloco completo
+       entra uma vez e sai, igualzinho, quando deixa a janela (anel). O
+       pedaço final da janela (W % 16 amostras) é refeito a cada passo. */
+    int    W;          /* trecho comparado: size - tau_max */
+    int    nring;
+    long long S;       /* posição absoluta do começo da janela */
+    double *acc_full;  /* soma dos blocos completos dentro da janela */
+    float *ring;       /* nring blocos de tau_max somas */
+    float *blk;
 } Yin;
 
 int   yin_init(Yin *y, float sr, int size, float fmin, float fmax, float threshold);
 void  yin_free(Yin *y);
+void  yin_clear(Yin *y); /* janela vazia (só zeros) */
 /* Retorna a frequência em Hz, ou -1 se não houver altura definida.
    Calcula tudo de novo a partir da janela x (size amostras). */
 float yin_detect(Yin *y, const float *x, float *confidence);
 /* Versão incremental, para janelas que andam `hop` amostras por vez:
    x aponta para o começo da janela ANTIGA, seguida das `hop` amostras
-   novas (size + hop amostras ao todo). Custa hop/size do yin_detect. */
+   novas (size + hop amostras ao todo); hop múltiplo de 16. Custa
+   hop/size do yin_detect. */
 void  yin_slide(Yin *y, const float *x, int hop);
 /* Detecta a altura com a diferença mantida por yin_slide. */
 float yin_eval(Yin *y, float *confidence);

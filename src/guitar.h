@@ -64,6 +64,11 @@ typedef struct {
     float         cancel_p[GTR_RING_MAX + 1]; /* períodos sendo cancelados agora */
     int           n_cancel;
     float         cwin[PITCH_WINDOW + PITCH_HOP]; /* janela já com o cancelamento */
+    float         hann1024[1024], hann768[768];  /* janelas do goertzel */
+    /* harmonic_newcomer: energia antes da palhetada, guardada durante o ataque */
+    unsigned      nc_pick;
+    int           nc_n;
+    float         nc_p[GTR_RING_MAX + 1], nc_pre[GTR_RING_MAX + 1][8];
     Yin           cyin, cyin_short, cyin_mid;     /* as três análises, no sinal cancelado */
     float         held_hz;    /* frequência da nota que está soando */
     /* lidos pela interface (afinador, medidor) e pelo motor */

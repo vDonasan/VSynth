@@ -72,6 +72,9 @@ bool       rls_should_draw(RlContext *c);
 /* imagem pronta para mostrar (RGBA8, w*h pixels de verdade) e o cursor */
 const unsigned char *rls_framebuffer(RlContext *c, int *w, int *h);
 int        rls_cursor(RlContext *c);
+/* Parte da janela que mudou no último quadro (em pixels). Falso se nada
+   mudou: não precisa mandar nada para a tela. */
+bool       rls_dirty(RlContext *c, int *x, int *y, int *w, int *h);
 
 /* ---------- raylib (subconjunto) ---------- */
 double GetTime(void);
