@@ -216,6 +216,20 @@ if(SYNTH_PLUGIN)
   endif()
   add_dependencies(test_clap_host vsynth_clap)
   add_test(NAME clap_host COMMAND test_clap_host $<TARGET_FILE:vsynth_clap>)
+  # o redesenho parcial da janela do plugin dá a mesma imagem que o completo
+  add_executable(test_gui_redraw tests/test_gui_redraw.c src/gui.c src/ui.c src/rlsoft/rlsoft.c src/plugin_midi_stubs.c ${FONT_SOURCES})
+  target_include_directories(test_gui_redraw BEFORE PRIVATE src/rlsoft)
+  target_include_directories(test_gui_redraw PRIVATE src ${RLSOFT_STB} ${miniaudio_SOURCE_DIR})
+  target_compile_definitions(test_gui_redraw PRIVATE GUI_PLUGIN VSYNTH_GUI RLS_CHECK)
+  target_link_libraries(test_gui_redraw PRIVATE synthcore)
+  add_test(NAME gui_redraw COMMAND test_gui_redraw)
+  # quanto do processador o plugin usa (não é teste: rode à mão)
+  #   bench_plugin VirtualSynth.clap [taxa] [bloco] [efeitos ligados 0/1]
+  add_executable(bench_plugin tests/bench_plugin.c)
+  target_include_directories(bench_plugin PRIVATE ${clap_SOURCE_DIR}/include)
+  if(UNIX)
+    target_link_libraries(bench_plugin PRIVATE m ${CMAKE_DL_LIBS})
+  endif()
 
   # VST3: o mesmo plugin embrulhado pelo clap-wrapper (free-audio), que
   # baixa o SDK VST3 da Steinberg (MIT). VirtualSynth.vst3

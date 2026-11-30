@@ -21,6 +21,7 @@ struct PlugWin {
     unsigned char *bgra;
     int          bw, bh;
     int          own_timer;
+    bool         conv_done; /* a cópia BGRA já tem o último quadro */
     RlContext   *ctx;
     PlugWinFrame frame;
     void        *user;
@@ -61,33 +62,46 @@ static int map_vk(WPARAM vk)
     }
 }
 
-static void present(PlugWin *p, HDC dc)
+/* converte para BGRA só a parte que mudou no quadro e manda para a
+   janela essa faixa (full: a janela inteira, quando o Windows pede) */
+static void present(PlugWin *p, HDC dc, bool full)
 {
     int fw, fh;
     const unsigned char *fb = rls_framebuffer(p->ctx, &fw, &fh);
     if (!fb || fw <= 0 || fh <= 0) return;
+    int x, y, w, h;
+    bool dirty = rls_dirty(p->ctx, &x, &y, &w, &h);
     if (!p->bgra || p->bw != fw || p->bh != fh) {
         free(p->bgra);
         p->bgra = malloc((size_t)fw * fh * 4);
         if (!p->bgra) return;
         p->bw = fw; p->bh = fh;
+        x = y = 0; w = fw; h = fh; dirty = true;
+        full = true;
     }
-    const uint32_t *src = (const uint32_t *)fb;
-    uint32_t *dst = (uint32_t *)p->bgra;
-    size_t n = (size_t)fw * fh;
-    for (size_t i = 0; i < n; i++) {
-        uint32_t v = src[i];
-        dst[i] = ((v & 0xff) << 16) | (v & 0xff00) | ((v >> 16) & 0xff);
+    if (dirty && !p->conv_done) {
+        for (int r = y; r < y + h; r++) {
+            const uint32_t *src = (const uint32_t *)fb + (size_t)r * fw + x;
+            uint32_t *dst = (uint32_t *)p->bgra + (size_t)r * fw + x;
+            for (int i = 0; i < w; i++) {
+                uint32_t v = src[i];
+                dst[i] = ((v & 0xff) << 16) | (v & 0xff00) | ((v >> 16) & 0xff);
+            }
+        }
+        p->conv_done = true;
     }
+    if (full) { x = y = 0; w = fw; h = fh; }
+    else if (!dirty) return;
+    /* a faixa de linhas [y, y+h) como uma imagem de h linhas, de cima para baixo */
     BITMAPINFO bi;
     memset(&bi, 0, sizeof bi);
     bi.bmiHeader.biSize = sizeof bi.bmiHeader;
     bi.bmiHeader.biWidth = fw;
-    bi.bmiHeader.biHeight = -fh; /* de cima para baixo */
+    bi.bmiHeader.biHeight = -h;
     bi.bmiHeader.biPlanes = 1;
     bi.bmiHeader.biBitCount = 32;
     bi.bmiHeader.biCompression = BI_RGB;
-    SetDIBitsToDevice(dc, 0, 0, (DWORD)fw, (DWORD)fh, 0, 0, 0, (UINT)fh, p->bgra, &bi, DIB_RGB_COLORS);
+    SetDIBitsToDevice(dc, x, y, (DWORD)w, (DWORD)h, x, 0, 0, (UINT)h, p->bgra + (size_t)y * fw * 4, &bi, DIB_RGB_COLORS);
 }
 
 static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
@@ -102,7 +116,7 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_PAINT: {
         PAINTSTRUCT ps;
         HDC dc = BeginPaint(hwnd, &ps);
-        present(p, dc);
+        present(p, dc, true);
         EndPaint(hwnd, &ps);
         return 0;
     }
@@ -204,8 +218,11 @@ void plugwin_tick(PlugWin *p)
     rls_new_frame(p->ctx);
     p->frame(p->user);
     rls_bind(old);
+    int x, y, w, h;
+    if (!rls_dirty(p->ctx, &x, &y, &w, &h) && p->bgra) return; /* nada mudou */
+    p->conv_done = false;
     HDC dc = GetDC(p->hwnd);
-    present(p, dc);
+    present(p, dc, false);
     ReleaseDC(p->hwnd, dc);
 }
 

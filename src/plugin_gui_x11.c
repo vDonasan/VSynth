@@ -24,6 +24,7 @@ struct PlugWin {
     Cursor       hand, arrow;
     int          cur;
     bool         has_kb;
+    bool         exposed;  /* o sistema pediu a janela inteira de novo */
     RlContext   *ctx;
     PlugWinFrame frame;
     void        *user;
@@ -108,6 +109,7 @@ static void pump(PlugWin *p)
         XEvent ev;
         XNextEvent(p->dpy, &ev);
         switch (ev.type) {
+        case Expose: p->exposed = true; break;
         case MotionNotify: rls_mouse_move(p->ctx, ev.xmotion.x / s, ev.xmotion.y / s); break;
         case ButtonPress:
         case ButtonRelease: {
@@ -136,11 +138,15 @@ static void pump(PlugWin *p)
     }
 }
 
+/* manda para a janela só o que mudou no quadro (ou tudo, se a janela
+   foi descoberta ou mudou de tamanho) */
 static void present(PlugWin *p)
 {
     int fw, fh;
     const unsigned char *fb = rls_framebuffer(p->ctx, &fw, &fh);
     if (!fb || fw <= 0 || fh <= 0) return;
+    int x, y, w, h;
+    bool dirty = rls_dirty(p->ctx, &x, &y, &w, &h);
     if (!p->img || p->img_w != fw || p->img_h != fh) {
         if (p->img) { p->img->data = NULL; XDestroyImage(p->img); }
         free(p->bgra);
@@ -150,16 +156,20 @@ static void present(PlugWin *p)
         p->img = XCreateImage(p->dpy, vis, (unsigned)DefaultDepth(p->dpy, DefaultScreen(p->dpy)), ZPixmap, 0,
                               (char *)p->bgra, (unsigned)fw, (unsigned)fh, 32, 0);
         p->img_w = fw; p->img_h = fh;
+        x = y = 0; w = fw; h = fh; dirty = true; /* cópia nova: tudo */
     }
-    /* RGBA -> 0x00RRGGBB (TrueColor de 24/32 bits) */
-    const uint32_t *src = (const uint32_t *)fb;
-    uint32_t *dst = (uint32_t *)p->bgra;
-    size_t n = (size_t)fw * fh;
-    for (size_t i = 0; i < n; i++) {
-        uint32_t v = src[i];
-        dst[i] = ((v & 0xff) << 16) | (v & 0xff00) | ((v >> 16) & 0xff);
+    if (dirty) { /* RGBA -> 0x00RRGGBB (TrueColor de 24/32 bits), só a parte que mudou */
+        for (int r = y; r < y + h; r++) {
+            const uint32_t *src = (const uint32_t *)fb + (size_t)r * fw + x;
+            uint32_t *dst = (uint32_t *)p->bgra + (size_t)r * fw + x;
+            for (int i = 0; i < w; i++) {
+                uint32_t v = src[i];
+                dst[i] = ((v & 0xff) << 16) | (v & 0xff00) | ((v >> 16) & 0xff);
+            }
+        }
     }
-    XPutImage(p->dpy, p->win, p->gc, p->img, 0, 0, 0, 0, (unsigned)fw, (unsigned)fh);
+    if (p->exposed) { x = y = 0; w = fw; h = fh; dirty = true; p->exposed = false; }
+    if (dirty) XPutImage(p->dpy, p->win, p->gc, p->img, x, y, x, y, (unsigned)w, (unsigned)h);
     int cur = rls_cursor(p->ctx);
     if (cur != p->cur) {
         XDefineCursor(p->dpy, p->win, cur == MOUSE_CURSOR_POINTING_HAND ? p->hand : p->arrow);
@@ -172,6 +182,11 @@ void plugwin_tick(PlugWin *p)
 {
     RlContext *old = rls_bind(p->ctx);
     pump(p);
+    if (p->exposed && p->img) { /* descoberta sem quadro novo: repõe a última imagem */
+        XPutImage(p->dpy, p->win, p->gc, p->img, 0, 0, 0, 0, (unsigned)p->img_w, (unsigned)p->img_h);
+        XFlush(p->dpy);
+        p->exposed = false;
+    }
     if (!rls_should_draw(p->ctx)) { rls_bind(old); return; }
     rls_new_frame(p->ctx);
     p->frame(p->user);

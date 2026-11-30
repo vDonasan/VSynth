@@ -4,6 +4,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 float hz_to_midi(float hz) { return 69.0f + 12.0f * log2f(hz / 440.0f); }
 
@@ -18,6 +19,8 @@ const char *note_name(int midi, char *buf, int buflen)
 /* ------------------------------------------------------------------ */
 /* YIN                                                                 */
 /* ------------------------------------------------------------------ */
+#define YBLK 16 /* amostras por bloco */
+
 int yin_init(Yin *y, float sr, int size, float fmin, float fmax, float threshold)
 {
     y->sr        = sr;
@@ -26,10 +29,16 @@ int yin_init(Yin *y, float sr, int size, float fmin, float fmax, float threshold
     y->tau_max   = (int)(sr / fmin);
     y->threshold = threshold;
     if (y->tau_max >= size / 2 + size / 4) return -1; /* janela curta demais para fmin */
-    y->d   = calloc((size_t)y->tau_max + 2, sizeof(float));
-    y->raw = calloc((size_t)y->tau_max + 2, sizeof(float));
-    y->acc = calloc((size_t)y->tau_max + 2, sizeof(double));
-    return (y->d && y->raw && y->acc) ? 0 : -1;
+    y->W     = size - y->tau_max;
+    y->nring = y->W / YBLK + 64 / YBLK + 2;
+    y->S     = 0;
+    y->d        = calloc((size_t)y->tau_max + 2, sizeof(float));
+    y->raw      = calloc((size_t)y->tau_max + 2, sizeof(float));
+    y->acc      = calloc((size_t)y->tau_max + 2, sizeof(double));
+    y->acc_full = calloc((size_t)y->tau_max + 2, sizeof(double));
+    y->blk      = calloc((size_t)y->tau_max + 8, sizeof(float));
+    y->ring     = calloc((size_t)y->nring * y->tau_max, sizeof(float));
+    return (y->d && y->raw && y->acc && y->acc_full && y->blk && y->ring) ? 0 : -1;
 }
 
 void yin_free(Yin *y)
@@ -37,48 +46,139 @@ void yin_free(Yin *y)
     free(y->d);
     free(y->raw);
     free(y->acc);
-    y->d = y->raw = NULL;
-    y->acc = NULL;
+    free(y->acc_full);
+    free(y->blk);
+    free(y->ring);
+    y->d = y->raw = y->blk = y->ring = NULL;
+    y->acc = y->acc_full = NULL;
+}
+
+void yin_clear(Yin *y)
+{
+    memset(y->acc, 0, sizeof(double) * ((size_t)y->tau_max + 2));
+    memset(y->acc_full, 0, sizeof(double) * ((size_t)y->tau_max + 2));
+    memset(y->ring, 0, sizeof(float) * (size_t)y->nring * y->tau_max);
+    y->S = 0;
+}
+
+/* soma de (x[j] - x[j+1+t])² para j em [j0, j0+n), para cada t em
+   [0, T). É onde a detecção passa quase todo o tempo: os atrasos vão de 8
+   em 8, acumulando em registradores (o compilador vira isso em SIMD), e
+   nos processadores x86 com AVX2 roda uma versão com 8 floats por vez. */
+typedef float v8f __attribute__((vector_size(32)));
+#define TERM_SUMS_BODY                                                          \
+    {                                                                           \
+        int t = 0;                                                              \
+        for (; t + 32 <= T; t += 32) { /* 4 vetores: 4 somas independentes */  \
+            v8f s0 = {0}, s1 = {0}, s2 = {0}, s3 = {0};                         \
+            for (int j = j0; j < j0 + n; j++) {                                 \
+                v8f a = {0}, b0, b1, b2, b3;                                    \
+                a += x[j];                                                      \
+                memcpy(&b0, x + j + 1 + t, sizeof b0);                          \
+                memcpy(&b1, x + j + 9 + t, sizeof b1);                          \
+                memcpy(&b2, x + j + 17 + t, sizeof b2);                         \
+                memcpy(&b3, x + j + 25 + t, sizeof b3);                         \
+                v8f d0 = a - b0, d1 = a - b1, d2 = a - b2, d3 = a - b3;         \
+                s0 += d0 * d0; s1 += d1 * d1; s2 += d2 * d2; s3 += d3 * d3;     \
+            }                                                                   \
+            memcpy(out + t, &s0, sizeof s0);                                    \
+            memcpy(out + t + 8, &s1, sizeof s1);                                \
+            memcpy(out + t + 16, &s2, sizeof s2);                               \
+            memcpy(out + t + 24, &s3, sizeof s3);                               \
+        }                                                                       \
+        for (; t + 8 <= T; t += 8) {                                            \
+            v8f s0 = {0};                                                       \
+            for (int j = j0; j < j0 + n; j++) {                                 \
+                v8f a = {0}, b0;                                                \
+                a += x[j];                                                      \
+                memcpy(&b0, x + j + 1 + t, sizeof b0);                          \
+                v8f d0 = a - b0;                                                \
+                s0 += d0 * d0;                                                  \
+            }                                                                   \
+            memcpy(out + t, &s0, sizeof s0);                                    \
+        }                                                                       \
+        for (; t < T; t++) {                                                    \
+            float s0 = 0;                                                       \
+            for (int j = j0; j < j0 + n; j++) { float d = x[j] - x[j + 1 + t]; s0 += d * d; } \
+            out[t] = s0;                                                        \
+        }                                                                       \
+    }
+
+static void term_sums_plain(int T, const float *restrict x, int j0, int n, float *restrict out)
+    TERM_SUMS_BODY
+
+#if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
+#define HAVE_AVX2_PATH 1
+__attribute__((target("avx2,fma")))
+static void term_sums_avx2(int T, const float *restrict x, int j0, int n, float *restrict out)
+    TERM_SUMS_BODY
+#endif
+
+static void term_sums(const Yin *y, const float *x, int j0, int n, float *restrict out)
+{
+#ifdef HAVE_AVX2_PATH
+    static int avx2 = -1; /* decide uma vez; o resultado é o mesmo em qualquer thread */
+    if (avx2 < 0) {
+        __builtin_cpu_init();
+        avx2 = __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma");
+    }
+    if (avx2) { term_sums_avx2(y->tau_max, x, j0, n, out); return; }
+#endif
+    term_sums_plain(y->tau_max, x, j0, n, out);
+}
+
+static float *ring_at(const Yin *y, long long k) { return y->ring + (size_t)(k % y->nring) * y->tau_max; }
+
+/* acc = blocos completos + o pedaço final da janela que começa em x */
+static void finish(Yin *y, const float *x)
+{
+    const int T = y->tau_max;
+    long long end = y->S + y->W, tail0 = end / YBLK * YBLK;
+    int n = (int)(end - tail0);
+    double *acc = y->acc + 1, *full = y->acc_full + 1;
+    if (n > 0) {
+        term_sums(y, x, (int)(tail0 - y->S), n, y->blk);
+        for (int t = 0; t < T; t++) acc[t] = full[t] + (double)y->blk[t];
+    } else
+        for (int t = 0; t < T; t++) acc[t] = full[t];
 }
 
 float yin_detect(Yin *y, const float *x, float *confidence)
 {
-    const int W = y->size - y->tau_max; /* trecho comparado */
-    /* Passo 2: função diferença */
-    for (int tau = 1; tau <= y->tau_max; tau++) {
-        float sum = 0.0f;
-        for (int j = 0; j < W; j++) {
-            float diff = x[j] - x[j + tau];
-            sum += diff * diff;
-        }
-        y->acc[tau] = sum;
+    /* recalcula a janela inteira e deixa tudo pronto para yin_slide
+       continuar dali (com o começo da janela alinhado a um bloco) */
+    const int T = y->tau_max;
+    double *full = y->acc_full + 1;
+    for (int t = 0; t < T; t++) full[t] = 0.0;
+    y->S = (y->S + YBLK - 1) / YBLK * YBLK;
+    for (long long k = y->S / YBLK; (k + 1) * YBLK <= y->S + y->W; k++) {
+        float *r = ring_at(y, k);
+        term_sums(y, x, (int)(k * YBLK - y->S), YBLK, r);
+        for (int t = 0; t < T; t++) full[t] += (double)r[t];
     }
+    finish(y, x);
     return yin_eval(y, confidence);
 }
 
 void yin_slide(Yin *y, const float *x, int hop)
 {
-    /* Cada termo (x[j] - x[j+tau])² que entra na janela sai dela, mais
-       tarde, calculado exatamente igual (mesmas amostras, mesma conta em
-       float). Somando direto no acumulador em double, entrada e saída se
-       cancelam e o erro não cresce. O laço interno corre em tau, que o
-       compilador vetoriza. */
-    const int W = y->size - y->tau_max, T = y->tau_max;
-    double *acc = y->acc + 1;
-    for (int j = 0; j < hop; j++) {         /* termos que saem da janela */
-        const float a = x[j], *b = x + j + 1;
-        for (int t = 0; t < T; t++) {
-            float d = a - b[t];
-            acc[t] -= (double)(d * d);
-        }
+    const int T = y->tau_max;
+    double *full = y->acc_full + 1;
+    const long long S = y->S, end = S + y->W;
+    /* blocos que se completam com as amostras novas: entram */
+    for (long long k = end / YBLK; (k + 1) * YBLK <= end + hop; k++) {
+        float *r = ring_at(y, k);
+        term_sums(y, x, (int)(k * YBLK - S), YBLK, r);
+        for (int t = 0; t < T; t++) full[t] += (double)r[t];
     }
-    for (int j = W; j < W + hop; j++) {     /* termos que entram */
-        const float a = x[j], *b = x + j + 1;
-        for (int t = 0; t < T; t++) {
-            float d = a - b[t];
-            acc[t] += (double)(d * d);
-        }
+    /* blocos que começam antes do novo começo da janela: saem, com as
+       mesmas somas que entraram */
+    for (long long k = (S + YBLK - 1) / YBLK; k * YBLK < S + hop; k++) {
+        const float *r = ring_at(y, k);
+        for (int t = 0; t < T; t++) full[t] -= (double)r[t];
     }
+    y->S = S + hop;
+    finish(y, x + hop);
 }
 
 float yin_eval(Yin *y, float *confidence)
