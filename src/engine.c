@@ -67,6 +67,7 @@ int engine_init(Engine *e, float sr)
     for (int i = 0; i < 2 * 128 * 2; i++) (&e->harm_map[0][0][0])[i] = -1;
     e->harm_audio[0] = e->harm_audio[1] = -1;
     if (fx_init(&e->fx, sr) < 0) return -1;
+    if (gtrfx_init(&e->gfx, sr) < 0) return -1;
     if (looper_init(&e->looper, sr, 60.0f) < 0) return -1;
     /* análise da guitarra perto de 48 kHz */
     e->gtr_dec = sr > 66000.0f ? (int)lroundf(sr / 48000.0f) : 1;
@@ -113,6 +114,7 @@ void engine_free(Engine *e)
     guitar_free(&e->guitar);
     looper_free(&e->looper);
     fx_free(&e->fx);
+    gtrfx_free(&e->gfx);
     fring_free(&e->rec_ring);
     fring_free(&e->rec_gtr_ring);
 }
@@ -534,11 +536,18 @@ void engine_process(Engine *e, const float *in, int in_channels, float *out, int
                 fring_push(&e->rec_gtr_ring, e->gtr_in[done + i]);
                 fring_push(&e->rec_gtr_ring, e->mono[i] * synth_gain);
             }
-        for (int i = 0; i < n; i++) {
-            float g = gtr && done + i < 4096 ? e->gtr_in[done + i] * gtr_gain : 0.0f;
-            e->l[i] = e->r[i] = e->mono[i] * synth_gain + g;
-        }
+        /* o synth passa pelos efeitos dele; a guitarra, pelos dela, e as
+           duas se juntam antes do looper */
+        for (int i = 0; i < n; i++) e->l[i] = e->r[i] = e->mono[i] * synth_gain;
         fx_process(&e->fx, e->l, e->r, n, bpm);
+        if (gtr && gtr_gain > 0.0f && done < 4096) {
+            int m = done + n <= 4096 ? n : 4096 - done;
+            gtrfx_process(&e->gfx, e->gtr_in + done, e->gl, e->gr, m, bpm);
+            for (int i = 0; i < m; i++) {
+                e->l[i] += e->gl[i] * gtr_gain;
+                e->r[i] += e->gr[i] * gtr_gain;
+            }
+        }
         looper_process(&e->looper, e->l, e->r, n, loop_vol);
         for (int i = 0; i < n; i++) {
             float l = e->l[i] * master, r = e->r[i] * master;

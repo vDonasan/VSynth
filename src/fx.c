@@ -116,9 +116,8 @@ static void distortion(Fx *fx, float *l, float *r, int n)
 }
 
 /* ---------- Chorus: duas linhas de atraso moduladas, L e R em oposição ---------- */
-static void chorus(Fx *fx, float *l, float *r, int n)
+void fx_chorus(Fx *fx, float *l, float *r, int n, float rate, float depth, float mix)
 {
-    float rate = param_s(P_CHO_RATE), depth = param_s(P_CHO_DEPTH), mix = param_s(P_CHO_MIX);
     float base = 0.012f * fx->sr, swing = 0.008f * fx->sr * depth;
     for (int i = 0; i < n; i++) {
         float mod = sinf(TWO_PI_F * fx->cho_phase);
@@ -135,10 +134,8 @@ static void chorus(Fx *fx, float *l, float *r, int n)
 }
 
 /* ---------- Phaser: 6 filtros passa-tudo varridos por um LFO ---------- */
-static void phaser(Fx *fx, float *l, float *r, int n)
+void fx_phaser(Fx *fx, float *l, float *r, int n, float rate, float depth, float fb, float mix)
 {
-    float rate = param_s(P_PHA_RATE), depth = param_s(P_PHA_DEPTH);
-    float fb = param_s(P_PHA_FB), mix = param_s(P_PHA_MIX);
     float *ch[2] = {l, r};
     for (int i = 0; i < n; i++) {
         float ph = fx->pha_phase;
@@ -164,24 +161,22 @@ static void phaser(Fx *fx, float *l, float *r, int n)
 }
 
 /* ---------- Delay com tempo livre ou sincronizado ao BPM, ping-pong opcional ---------- */
-static float delay_seconds(float bpm)
+float fx_delay_seconds(int sync, float free_ms, float bpm)
 {
     float beat = 60.0f / bpm;
-    switch (param_geti(P_DLY_SYNC)) {
+    switch (sync) {
     case 1: return beat;               /* 1/4 */
     case 2: return beat * 0.5f;        /* 1/8 */
     case 3: return beat * 0.75f;       /* 1/8 pontuada */
     case 4: return beat * 0.25f;       /* 1/16 */
     case 5: return beat * 2.0f / 3.0f; /* 1/4 tercina */
-    default: return param_s(P_DLY_TIME) / 1000.0f;
+    default: return free_ms / 1000.0f;
     }
 }
 
-static void delay(Fx *fx, float *l, float *r, int n, float bpm)
+void fx_delay(Fx *fx, float *l, float *r, int n, float seconds, float fb, float mix, int ping)
 {
-    float target = fminf(delay_seconds(bpm), 2.0f) * fx->sr;
-    float fb = param_s(P_DLY_FB), mix = param_s(P_DLY_MIX);
-    int   ping = param_geti(P_DLY_PING);
+    float target = fminf(seconds, 2.0f) * fx->sr;
     float damp = 1.0f - expf(-TWO_PI_F * 5000.0f / fx->sr); /* repetições ficam mais escuras */
     for (int i = 0; i < n; i++) {
         fx->dly_time_smooth += (target - fx->dly_time_smooth) * 0.0005f; /* sem "zíper" ao mudar o tempo */
@@ -202,11 +197,10 @@ static void delay(Fx *fx, float *l, float *r, int n, float bpm)
 }
 
 /* ---------- Reverb: Freeverb (8 combs em paralelo + 4 passa-tudo em série) ---------- */
-static void reverb(Fx *fx, float *l, float *r, int n)
+void fx_reverb(Fx *fx, float *l, float *r, int n, float size, float damp01, float mix)
 {
-    float room = 0.7f + 0.28f * param_s(P_REV_SIZE);
-    float damp = 0.4f * param_s(P_REV_DAMP);
-    float mix  = param_s(P_REV_MIX);
+    float room = 0.7f + 0.28f * size;
+    float damp = 0.4f * damp01;
     float *ch[2] = {l, r};
     for (int i = 0; i < n; i++) {
         float input = (l[i] + r[i]) * 0.015f;
@@ -240,10 +234,13 @@ void fx_process(Fx *fx, float *l, float *r, int frames, float bpm)
         if (!param_geti(fx_param_on(t))) continue;
         switch (t) {
         case FX_DIST:   distortion(fx, l, r, frames); break;
-        case FX_CHORUS: chorus(fx, l, r, frames); break;
-        case FX_PHASER: phaser(fx, l, r, frames); break;
-        case FX_DELAY:  delay(fx, l, r, frames, bpm); break;
-        case FX_REVERB: reverb(fx, l, r, frames); break;
+        case FX_CHORUS: fx_chorus(fx, l, r, frames, param_s(P_CHO_RATE), param_s(P_CHO_DEPTH), param_s(P_CHO_MIX)); break;
+        case FX_PHASER: fx_phaser(fx, l, r, frames, param_s(P_PHA_RATE), param_s(P_PHA_DEPTH), param_s(P_PHA_FB), param_s(P_PHA_MIX)); break;
+        case FX_DELAY:
+            fx_delay(fx, l, r, frames, fx_delay_seconds(param_geti(P_DLY_SYNC), param_s(P_DLY_TIME), bpm),
+                     param_s(P_DLY_FB), param_s(P_DLY_MIX), param_geti(P_DLY_PING));
+            break;
+        case FX_REVERB: fx_reverb(fx, l, r, frames, param_s(P_REV_SIZE), param_s(P_REV_DAMP), param_s(P_REV_MIX)); break;
         }
     }
 }

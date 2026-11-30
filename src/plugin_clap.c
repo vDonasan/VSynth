@@ -68,7 +68,7 @@ static void build_map(void)
 static const char *module_of(const char *key)
 {
     static const struct { const char *pre, *mod; } M[] = {
-        {"osc", "Osciladores"}, {"corte", "Filtro"}, {"ressonancia", "Filtro"}, {"filtro_", "Filtro"},
+        {"gfx_", "Efeitos da guitarra"}, {"osc", "Osciladores"}, {"corte", "Filtro"}, {"ressonancia", "Filtro"}, {"filtro_", "Filtro"},
         {"ataque", "Envelope"}, {"decaimento", "Envelope"}, {"sustentacao", "Envelope"}, {"release", "Envelope"},
         {"lfo", "LFO"}, {"roda_mod", "LFO"}, {"mod", "Modulação"}, {"glide", "Osciladores"},
         {"nivel_synth", "Geral"}, {"entrada", "Guitarra"}, {"gtr_", "Guitarra"},
@@ -492,6 +492,7 @@ static bool pa_from_text(const clap_plugin_t *pl, clap_id id, const char *text, 
         if (!strcmp(text, "ligado") || !strcmp(text, "on")) { *v = 1; return true; }
         if (!strcmp(text, "desligado") || !strcmp(text, "off")) { *v = 0; return true; }
     }
+    if (!strcmp(d->unit, "gate") && (!strcmp(text, "desligado") || !strcmp(text, "off"))) { *v = d->min; return true; }
     if (!strcmp(d->unit, "mix")) {
         if (!strncmp(text, "só synth", 9)) { *v = 0; return true; }
         if (!strncmp(text, "só gtr", 7)) { *v = 1; return true; }
