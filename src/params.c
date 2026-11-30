@@ -106,6 +106,31 @@ static const ParamDef DEFS[P_COUNT] = {
     [P_MOUT_SRC]  = {"midi_saida", "Enviar", 0, 2, 0, K_CHOICE, "", "Nada;Guitarra;Tudo (com harmonia e arpejo)", F_NOPRESET | F_HIDDEN},
     [P_MOUT_CH]   = {"midi_saida_canal", "Canal", 1, 16, 1, K_INT, "", NULL, F_NOPRESET | F_HIDDEN},
     [P_MOUT_BEND] = {"midi_saida_bend", "Faixa do bend", 1, 24, 2, K_INT, "", NULL, F_NOPRESET | F_HIDDEN},
+
+    [P_GFX_DYN_ON]     = {"gfx_dinamica_ligada", "Dinâmica", 0, 1, 0, K_BOOL, "", NULL, 0},
+    [P_GFX_GATE]       = {"gfx_gate", "Gate de ruído", -90, -30, -90, K_LIN, "gate", NULL, 0},
+    [P_GFX_COMP]       = {"gfx_sustain", "Sustain", 0, 1, 0.5f, K_LIN, "%", NULL, 0},
+    [P_GFX_AMP_ON]     = {"gfx_amp_ligado", "Amp", 0, 1, 0, K_BOOL, "", NULL, 0},
+    [P_GFX_AMP_TYPE]   = {"gfx_amp_tipo", "Tipo de amp", 0, 3, 1, K_CHOICE, "", "Limpo;Crunch;Lead;Fuzz", 0},
+    [P_GFX_AMP_GAIN]   = {"gfx_amp_ganho", "Ganho do amp", 0, 1, 0.5f, K_LIN, "%", NULL, 0},
+    [P_GFX_AMP_BASS]   = {"gfx_amp_graves", "Graves", -12, 12, 0, K_LIN, "dBs", NULL, 0},
+    [P_GFX_AMP_MID]    = {"gfx_amp_medios", "Médios", -12, 12, 0, K_LIN, "dBs", NULL, 0},
+    [P_GFX_AMP_TREBLE] = {"gfx_amp_agudos", "Agudos", -12, 12, 0, K_LIN, "dBs", NULL, 0},
+    [P_GFX_AMP_VOL]    = {"gfx_amp_volume", "Volume do amp", -24, 12, 0, K_LIN, "dBs", NULL, 0},
+    [P_GFX_CAB]        = {"gfx_caixa", "Caixa", 0, 1, 1, K_BOOL, "", NULL, 0},
+    [P_GFX_MOD_ON]     = {"gfx_mod_ligada", "Modulação da guitarra", 0, 1, 0, K_BOOL, "", NULL, 0},
+    [P_GFX_MOD_TYPE]   = {"gfx_mod_tipo", "Tipo de modulação", 0, 2, 0, K_CHOICE, "", "Chorus;Phaser;Tremolo", 0},
+    [P_GFX_MOD_RATE]   = {"gfx_mod_vel", "Velocidade", 0.05f, 10, 0.8f, K_LOG, "Hz", NULL, 0},
+    [P_GFX_MOD_DEPTH]  = {"gfx_mod_prof", "Profundidade", 0, 1, 0.5f, K_LIN, "%", NULL, 0},
+    [P_GFX_MOD_MIX]    = {"gfx_mod_mix", "Mix", 0, 1, 0.5f, K_LIN, "%", NULL, 0},
+    [P_GFX_DLY_ON]     = {"gfx_delay_ligado", "Delay da guitarra", 0, 1, 0, K_BOOL, "", NULL, 0},
+    [P_GFX_DLY_SYNC]   = {"gfx_delay_sync", "Tempo", 0, 5, 2, K_CHOICE, "", "Livre;1/4;1/8;1/8 pont.;1/16;1/4 tercina", 0},
+    [P_GFX_DLY_TIME]   = {"gfx_delay_ms", "Tempo livre", 20, 1500, 380, K_LOG, "ms", NULL, 0},
+    [P_GFX_DLY_FB]     = {"gfx_delay_repeticoes", "Repetições", 0, 0.95f, 0.35f, K_LIN, "%", NULL, 0},
+    [P_GFX_DLY_MIX]    = {"gfx_delay_mix", "Mix", 0, 1, 0.3f, K_LIN, "%", NULL, 0},
+    [P_GFX_REV_ON]     = {"gfx_reverb_ligado", "Reverb da guitarra", 0, 1, 0, K_BOOL, "", NULL, 0},
+    [P_GFX_REV_SIZE]   = {"gfx_reverb_sala", "Tamanho", 0, 1, 0.6f, K_LIN, "%", NULL, 0},
+    [P_GFX_REV_MIX]    = {"gfx_reverb_mix", "Mix", 0, 1, 0.25f, K_LIN, "%", NULL, 0},
 };
 
 /* Os valores ficam num ParamSet. O app usa um só (o padrão); o plugin tem
@@ -210,6 +235,11 @@ void param_format(int id, char *buf, int len)
     else if (!strcmp(d->unit, "s"))   snprintf(buf, len, v < 1 ? "%.0f ms" : "%.2f s", v < 1 ? v * 1000 : v);
     else if (!strcmp(d->unit, "ms"))  snprintf(buf, len, "%.0f ms", v);
     else if (!strcmp(d->unit, "dB"))  snprintf(buf, len, "%.0f dB", v);
+    else if (!strcmp(d->unit, "dBs")) snprintf(buf, len, "%+.1f dB", v);
+    else if (!strcmp(d->unit, "gate")) { /* no mínimo, desligado */
+        if (v <= d->min + 0.5f) snprintf(buf, len, "desligado");
+        else snprintf(buf, len, "%.0f dB", v);
+    }
     else if (!strcmp(d->unit, "st"))  snprintf(buf, len, "%+.2f st", v);
     else if (!strcmp(d->unit, "mix")) {
         if (v < 0.02f) snprintf(buf, len, "só synth");
@@ -404,14 +434,38 @@ static const char *HELP[P_COUNT] = {
     [P_MOUT_SRC]   = "O que mandar para a saída MIDI (para gravar numa DAW).",
     [P_MOUT_CH]    = "Canal MIDI usado na saída.",
     [P_MOUT_BEND]  = "Faixa de pitch bend configurada no instrumento da DAW, em semitons.",
+    [P_GFX_DYN_ON] = "Liga o gate de ruído e o compressor da guitarra.",
+    [P_GFX_GATE]   = "Silencia a guitarra abaixo deste nível (chiado, zumbido entre as notas). No mínimo, desligado.",
+    [P_GFX_COMP]   = "Compressor: iguala as notas fortes e fracas e faz a nota durar mais.",
+    [P_GFX_AMP_ON] = "Liga o amplificador simulado da guitarra.",
+    [P_GFX_AMP_TYPE] = "Limpo: sem distorção. Crunch: rock clássico. Lead: distorção alta para solos. Fuzz: saturado e rasgado.",
+    [P_GFX_AMP_GAIN] = "Quanto o amp distorce.",
+    [P_GFX_AMP_BASS] = "Graves do amp (corpo).",
+    [P_GFX_AMP_MID]  = "Médios do amp: mais = a guitarra aparece mais na mistura.",
+    [P_GFX_AMP_TREBLE] = "Agudos do amp (brilho).",
+    [P_GFX_AMP_VOL]  = "Volume na saída do amp.",
+    [P_GFX_CAB]      = "Simula a caixa de alto-falantes: tira o chiado da distorção. Desligue para ligar direto num amp de verdade.",
+    [P_GFX_MOD_ON]   = "Liga a modulação da guitarra.",
+    [P_GFX_MOD_TYPE] = "Chorus: dobra e alarga. Phaser: varredura de filtros. Tremolo: o volume pulsa.",
+    [P_GFX_MOD_RATE] = "Velocidade da modulação.",
+    [P_GFX_MOD_DEPTH] = "Intensidade da modulação.",
+    [P_GFX_MOD_MIX]  = "Quanto do som modulado entra.",
+    [P_GFX_DLY_ON]   = "Liga o delay da guitarra.",
+    [P_GFX_DLY_SYNC] = "Tempo do eco seguindo o BPM, ou Livre para usar milissegundos.",
+    [P_GFX_DLY_TIME] = "Tempo do eco em milissegundos (no modo Livre).",
+    [P_GFX_DLY_FB]   = "Quantas vezes o eco se repete.",
+    [P_GFX_DLY_MIX]  = "Volume dos ecos.",
+    [P_GFX_REV_ON]   = "Liga o reverb da guitarra.",
+    [P_GFX_REV_SIZE] = "Tamanho da sala. Mais = cauda mais longa.",
+    [P_GFX_REV_MIX]  = "Quanto de ambiente entra no som da guitarra.",
 };
 #undef MOD_HELP
 
 const char *param_help(int id) { return (id >= 0 && id < P_COUNT) ? HELP[id] : NULL; }
 
 /* Categorias dos presets (a última é a dos presets do usuário sem categoria) */
-static const char *CATS[PRESET_CAT_COUNT] = {"Inicial", "Lead", "Pad", "Baixo", "Teclas", "Pluck", "Arpejo", "Guitarra", "Meus"};
-static const char *CAT_TAGS[PRESET_CAT_COUNT] = {"INIT", "LEAD", "PAD", "BAIXO", "TECLAS", "PLUCK", "ARPEJO", "GUITARRA", "MEU"};
+static const char *CATS[PRESET_CAT_COUNT] = {"Inicial", "Lead", "Pad", "Baixo", "Teclas", "Pluck", "Arpejo", "Guitarra", "Pedais", "Meus"};
+static const char *CAT_TAGS[PRESET_CAT_COUNT] = {"INIT", "LEAD", "PAD", "BAIXO", "TECLAS", "PLUCK", "ARPEJO", "GUITARRA", "PEDAIS", "MEU"};
 
 const char *preset_cat_name(int c) { return (c >= 0 && c < PRESET_CAT_COUNT) ? CATS[c] : CATS[PRESET_CAT_USER]; }
 const char *preset_cat_tag(int c) { return (c >= 0 && c < PRESET_CAT_COUNT) ? CAT_TAGS[c] : CAT_TAGS[PRESET_CAT_USER]; }

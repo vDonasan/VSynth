@@ -20,7 +20,8 @@ static int run(float W, float H, float R)
   extern void gui_plugin_set_tab(Gui*, int);
   static float out[2*256];
   for (int f = 0; f < 900; f++) {
-    if (f % 150 == 0) gui_plugin_set_tab(g, (f / 150) % 5);
+    static const int tabs[] = {0, 1, 6, 2, 3, 5};
+    if (f % 150 == 0) gui_plugin_set_tab(g, tabs[(f / 150) % 6]);
     if (f % 40 == 5) engine_ui_event(&e, EV_NOTE_ON, 48 + (f / 40) % 24, 100);
     if (f % 40 == 30) engine_ui_event(&e, EV_NOTE_OFF, 48 + (f / 40) % 24, 0);
     for (int b = 0; b < 6; b++) engine_process(&e, NULL, 0, out, 256);

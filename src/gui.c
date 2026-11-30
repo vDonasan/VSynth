@@ -428,7 +428,7 @@ static void load_settings(Gui *g)
         else if (!strcmp(k, "modo_exclusivo")) g->e->exclusive = atoi(v);
         else if (!strcmp(k, "preset_nome"))   snprintf(g->preset_name, sizeof g->preset_name, "%s", v);
         else if (!strcmp(k, "preset_indice")) g->preset_active = atoi(v);
-        else if (!strcmp(k, "aba"))           g->tab = atoi(v) % 6;
+        else if (!strcmp(k, "aba"))           g->tab = atoi(v) % 7;
         else if (!strcmp(k, "idioma"))        { if ((idx = i18n_parse(v)) >= 0) i18n_set(idx); }
         else params_read_line(k, v);
     }
@@ -1320,7 +1320,7 @@ static void tab_effects(Gui *g)
     const char *names[8];
     Color cols[8];
     int n = 0;
-    names[n] = param_geti(P_INPUT_MODE) == 2 ? "Synth + Guitarra" : "Synth";
+    names[n] = "Synth";
     cols[n++] = C_TEXT;
     for (int s = 0; s < FX_COUNT; s++) {
         int t = param_geti(P_FX_ORDER0 + s);
@@ -1375,6 +1375,123 @@ static void tab_effects(Gui *g)
         Rectangle r = {ui_mouse().x - g->drag_off, py - 6, pw, ph};
         pedal(g, r, g->drag_fx, order[g->drag_fx], true);
     }
+}
+
+/* ---------- efeitos da guitarra ---------- */
+/* moldura de um pedal da guitarra: nome, descrição, LED e o pedal de pisar */
+static void gfx_frame(Rectangle r, const char *name, const char *desc, const char *tip, int on_param, Color col)
+{
+    bool on = param_geti(on_param);
+    ui_shadow(r, 18);
+    ui_panel(r, 18, on ? (Color){23, 27, 33, 255} : (Color){19, 22, 27, 255}, on ? (Color){44, 51, 62, 255} : (Color){32, 37, 45, 255});
+    ui_led(r.x + r.width - 24, r.y + 27, 5.5f, on, col);
+    ui_text(name, r.x + 14, r.y + 18, 19, UI_BOLD, on ? C_TEXT : C_TEXT2);
+    ui_text(desc, r.x + 14, r.y + 46, 11.5f, UI_REGULAR, C_TEXT2);
+    ui_tooltip((Rectangle){r.x, r.y + 10, r.width - 40, 54}, tip);
+
+    Rectangle fs = {r.x + r.width / 2 - 26, r.y + r.height - 80, 52, 52};
+    bool fh = ui_hover(fs);
+    Vector2 fc = {fs.x + 26, fs.y + 26};
+    DrawCircleV((Vector2){fc.x, fc.y + 3}, 27, (Color){10, 12, 15, 255});
+    DrawCircleV(fc, 27, on ? col : (Color){42, 48, 58, 255});
+    DrawCircleV(fc, 24, fh ? C_CTRL_HOV : C_CTRL);
+    DrawCircleV(fc, 15, (Color){42, 48, 58, 255});
+    DrawCircleV((Vector2){fc.x, fc.y - 2}, 14, (Color){52, 58, 70, 255});
+    ui_text_center(on ? "LIGADO" : "DESLIGADO", (Rectangle){r.x, r.y + r.height - 22, r.width, 14}, 11, UI_BOLD, on ? col : (Color){140, 149, 164, 255});
+    if (ui_learn()) ui_learn_zone(fs, on_param);
+    else if (ui_clicked(fs)) param_set(on_param, !on);
+    ui_tooltip(fs, on ? "Clique para desligar" : "Clique para ligar");
+}
+
+static void tab_guitar(Gui *g)
+{
+    Rectangle area = {324, 118, 944, 446};
+    bool gtr_in = param_geti(P_INPUT_MODE) == 2;
+
+    /* modo: o que se ouve */
+    Rectangle bar = {area.x, area.y, area.width, 52};
+    ui_panel(bar, 12, C_PANEL, C_BORDER);
+    ui_caption("O QUE SE OUVE", bar.x + 16, bar.y + 20, C_TEXT2);
+    float blend = param_get(P_GTR_BLEND);
+    int mode = blend < 0.02f ? 0 : (blend > 0.98f ? 2 : 1);
+    Rectangle seg = {bar.x + 140, bar.y + 10, 390, 32};
+    if (ui_segmented(seg, "Só synth;Synth + guitarra;Só guitarra", &mode, C_CYAN, C_CYAN_BG, C_CYAN_HI)) {
+        param_set(P_GTR_BLEND, mode == 0 ? 0.0f : (mode == 2 ? 1.0f : 0.5f));
+        set_status(g, mode == 0 ? "Só o synth: a guitarra só toca as notas" :
+                      mode == 1 ? "Guitarra + synth: as duas juntas, cada uma com seus efeitos" :
+                                  "Só a guitarra, com os efeitos dela (o synth fica mudo)");
+    }
+    ui_tooltip(seg, "Synth + guitarra: você ouve a guitarra (com os efeitos abaixo) junto com o synth. A mistura fina fica no botão Mistura, à esquerda.");
+    if (!gtr_in) {
+        ui_text("A guitarra só soa com a entrada Guitarra (painel da esquerda).", bar.x + 548, bar.y + 19, 12, UI_REGULAR, C_YELLOW);
+    } else if (mode == 1 && blend > 0.02f && blend < 0.98f && fabsf(blend - 0.5f) > 0.01f) {
+        char t[96];
+        snprintf(t, sizeof t, tr("Mistura: %.0f%% guitarra"), blend * 100.0f);
+        ui_text(t, bar.x + 548, bar.y + 19, 12, UI_REGULAR, C_TEXT2);
+    } else {
+        ui_text(mode == 0 ? "A guitarra não sai: ela só toca as notas do synth." :
+                            "A guitarra passa por estes pedais; o synth, pelos da aba Efeitos.",
+                bar.x + 548, bar.y + 19, 12, UI_REGULAR, C_TEXT2);
+    }
+
+    /* pedais, na ordem do sinal */
+    static const Color COL[5] = {{52, 211, 153, 255}, {251, 146, 60, 255}, {45, 212, 191, 255}, {56, 189, 248, 255}, {129, 140, 248, 255}};
+    const float W[5] = {150, 284, 162, 180, 136};
+    float x = area.x, y = area.y + 62, h = area.height - 62, gap = 8;
+    Rectangle r[5];
+    for (int i = 0; i < 5; i++) { r[i] = (Rectangle){x, y, W[i], h}; x += W[i] + gap; }
+    for (int i = 1; i < 5; i++) DrawRectangleRec((Rectangle){r[i].x - gap, y + h / 2 - 2, gap, 4}, (Color){42, 48, 58, 255});
+    Color off = {91, 100, 114, 255};
+
+    /* 1. dinâmica */
+    gfx_frame(r[0], "Dinâmica", "gate e compressor", "Gate de ruído (corta o chiado entre as notas) e compressor (sustain).", P_GFX_DYN_ON, COL[0]);
+    Color k0 = param_geti(P_GFX_DYN_ON) ? COL[0] : off;
+    ui_knob(r[0].x + r[0].width / 2, r[0].y + 124, 48, P_GFX_GATE, k0, "Gate");
+    ui_knob(r[0].x + r[0].width / 2, r[0].y + 218, 48, P_GFX_COMP, k0, "Sustain");
+
+    /* 2. amp */
+    gfx_frame(r[1], "Amp", "pré, distorção, equalizador e caixa", "Amplificador simulado: escolha o tipo, o ganho e o timbre.", P_GFX_AMP_ON, COL[1]);
+    Color k1 = param_geti(P_GFX_AMP_ON) ? COL[1] : off;
+    int at = param_geti(P_GFX_AMP_TYPE);
+    Rectangle tr_ = {r[1].x + 14, r[1].y + 70, r[1].width - 28, 28};
+    if (ui_pills(tr_, 4, 28, "Limpo;Crunch;Lead;Fuzz", &at, false)) param_set(P_GFX_AMP_TYPE, (float)at);
+    ui_tooltip(tr_, param_help(P_GFX_AMP_TYPE));
+    float ax = r[1].x, aw = r[1].width;
+    ui_knob(ax + aw * 0.2f, r[1].y + 140, 46, P_GFX_AMP_GAIN, k1, "Ganho");
+    ui_knob(ax + aw * 0.5f, r[1].y + 140, 46, P_GFX_AMP_VOL, k1, "Volume");
+    ui_text_center("Caixa", (Rectangle){ax + aw * 0.8f - 30, r[1].y + 118, 60, 14}, 11, UI_BOLD, C_TEXT2);
+    ui_param_switch((Rectangle){ax + aw * 0.8f - 22, r[1].y + 138, 44, 24}, P_GFX_CAB, COL[1]);
+    ui_knob_bipolar(ax + aw * 0.2f, r[1].y + 226, 46, P_GFX_AMP_BASS, k1, "Graves");
+    ui_knob_bipolar(ax + aw * 0.5f, r[1].y + 226, 46, P_GFX_AMP_MID, k1, "Médios");
+    ui_knob_bipolar(ax + aw * 0.8f, r[1].y + 226, 46, P_GFX_AMP_TREBLE, k1, "Agudos");
+
+    /* 3. modulação */
+    gfx_frame(r[2], "Modulação", "chorus, phaser, tremolo", "Chorus dobra e alarga, phaser varre filtros, tremolo faz o volume pulsar.", P_GFX_MOD_ON, COL[2]);
+    Color k2 = param_geti(P_GFX_MOD_ON) ? COL[2] : off;
+    int mt = param_geti(P_GFX_MOD_TYPE);
+    Rectangle mr = {r[2].x + 10, r[2].y + 70, r[2].width - 20, 28};
+    if (ui_pills(mr, 3, 28, "Chorus;Phaser;Tremolo", &mt, false)) param_set(P_GFX_MOD_TYPE, (float)mt);
+    ui_tooltip(mr, param_help(P_GFX_MOD_TYPE));
+    ui_knob(r[2].x + r[2].width * 0.28f, r[2].y + 140, 44, P_GFX_MOD_RATE, k2, "Veloc.");
+    ui_knob(r[2].x + r[2].width * 0.72f, r[2].y + 140, 44, P_GFX_MOD_DEPTH, k2, "Prof.");
+    ui_knob(r[2].x + r[2].width * 0.5f, r[2].y + 226, 44, P_GFX_MOD_MIX, k2, "Mix");
+
+    /* 4. delay */
+    gfx_frame(r[3], "Delay", "ecos no tempo do BPM", "Delay: repete o som. Com uma divisão escolhida, as repetições seguem o BPM.", P_GFX_DLY_ON, COL[3]);
+    Color k3 = param_geti(P_GFX_DLY_ON) ? COL[3] : off;
+    int ds = param_geti(P_GFX_DLY_SYNC);
+    if (ui_pills((Rectangle){r[3].x + 12, r[3].y + 70, r[3].width - 24, 47}, 3, 21, "Livre;1/4;1/8;1/8 ·;1/16;1/4 T", &ds, true))
+        param_set(P_GFX_DLY_SYNC, (float)ds);
+    bool free_t = param_geti(P_GFX_DLY_SYNC) == 0;
+    ui_knob(r[3].x + r[3].width * 0.27f, r[3].y + 166, 44, P_GFX_DLY_FB, k3, "Repetições");
+    ui_knob(r[3].x + r[3].width * 0.73f, r[3].y + 166, 44, P_GFX_DLY_MIX, k3, "Mix");
+    if (free_t) ui_knob(r[3].x + r[3].width * 0.5f, r[3].y + 240, 44, P_GFX_DLY_TIME, k3, "Tempo");
+
+    /* 5. reverb */
+    gfx_frame(r[4], "Reverb", "sala", "Reverb: simula o som de uma sala.", P_GFX_REV_ON, COL[4]);
+    Color k4 = param_geti(P_GFX_REV_ON) ? COL[4] : off;
+    ui_knob(r[4].x + r[4].width / 2, r[4].y + 124, 48, P_GFX_REV_SIZE, k4, "Tamanho");
+    ui_knob(r[4].x + r[4].width / 2, r[4].y + 218, 48, P_GFX_REV_MIX, k4, "Mix");
 }
 
 /* ---------- modulação ---------- */
@@ -1761,7 +1878,7 @@ static void draw_save_popup(Gui *g)
     bool enter = ui_textbox((Rectangle){r.x + 16, r.y + 38, r.width - 32, 34}, g->save_name, 48, TB_SAVE, g->preset_name);
     ui_text("Categoria", r.x + 16, r.y + 84, 12, UI_SEMIBOLD, C_TEXT2);
     int pc = g->save_cat - 1;
-    if (ui_pills((Rectangle){r.x + 16, r.y + 104, r.width - 32, 60}, 4, 28, "Lead;Pad;Baixo;Teclas;Pluck;Arpejo;Guitarra;Meus", &pc, false))
+    if (ui_pills((Rectangle){r.x + 16, r.y + 104, r.width - 32, 60}, 5, 28, "Lead;Pad;Baixo;Teclas;Pluck;Arpejo;Guitarra;Pedais;Meus", &pc, false))
         g->save_cat = pc + 1;
     if (!ui_typing() && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER))) enter = true;
     if (!ui_typing() && !IsMouseButtonDown(MOUSE_BUTTON_LEFT)) ui_focus(TB_SAVE); /* o campo volta a receber as teclas */
@@ -2031,11 +2148,11 @@ static void draw_tabs(Gui *g)
 {
     Rectangle bar = {324, 68, 944, 40};
     ui_panel(bar, 12, C_PANEL, C_BORDER);
-    static const char *names[] = {"Som", "Efeitos", "Modulação", "Arp / Harmonia", "Looper", "Saída MIDI"};
+    static const char *names[] = {"Som", "Efeitos", "Modulação", "Arp / Harmonia", "Looper", "Saída MIDI", "Guitarra"};
     /* no plugin não há looper (a DAW grava) */
-    static const int app_tabs[] = {0, 1, 2, 3, 4, 5}, plugin_tabs[] = {0, 1, 2, 3, 5};
+    static const int app_tabs[] = {0, 1, 6, 2, 3, 4, 5}, plugin_tabs[] = {0, 1, 6, 2, 3, 5};
     const int *ids = PLUGIN ? plugin_tabs : app_tabs;
-    int n = PLUGIN ? 5 : 6;
+    int n = PLUGIN ? 6 : 7;
     float w = (bar.width - 8 - (n - 1) * 4) / n;
     for (int k = 0; k < n; k++) {
         int i = ids[k];
@@ -2130,6 +2247,7 @@ static void gui_frame(Gui *g)
     case 3: tab_arp(g); break;
     case 4: tab_looper(g); break;
     case 5: tab_midi_out(g); break;
+    case 6: tab_guitar(g); break;
     }
     draw_scope(g, (Rectangle){12, 572, 1256, 46});
     draw_piano(g, (Rectangle){12, 634, 1256, 130});

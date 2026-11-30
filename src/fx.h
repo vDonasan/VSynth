@@ -37,6 +37,13 @@ void        fx_free(Fx *fx);
 void        fx_reset(Fx *fx);
 /* Processa no lugar; lê os parâmetros (ordem, ligado/desligado, botões). */
 void        fx_process(Fx *fx, float *l, float *r, int frames, float bpm);
+/* Cada efeito com os valores passados direto (usados também pelos
+   efeitos da guitarra, com os botões dela) */
+void  fx_chorus(Fx *fx, float *l, float *r, int n, float rate, float depth, float mix);
+void  fx_phaser(Fx *fx, float *l, float *r, int n, float rate, float depth, float fb, float mix);
+float fx_delay_seconds(int sync, float free_ms, float bpm); /* sync: 0 livre, 1 1/4, 2 1/8... */
+void  fx_delay(Fx *fx, float *l, float *r, int n, float seconds, float fb, float mix, int ping);
+void  fx_reverb(Fx *fx, float *l, float *r, int n, float size, float damp, float mix);
 const char *fx_name(int type);
 int         fx_param_on(int type); /* id do parâmetro "ligado" */
 

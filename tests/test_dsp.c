@@ -733,6 +733,140 @@ static void test_fx(void)
     params_init();
 }
 
+/* roda o motor com a guitarra x (mono) e devolve a saída esquerda */
+static void run_engine_gtr(const float *x, int len, float *outl)
+{
+    static Engine e;
+    static float out[2 * 64];
+    engine_init(&e, SR);
+    for (int pos = 0; pos + 64 <= len; pos += 64) {
+        engine_process(&e, x + pos, 1, out, 64);
+        for (int i = 0; i < 64; i++) outl[pos + i] = out[2 * i];
+    }
+    engine_free(&e);
+}
+
+static void test_guitar_fx(void)
+{
+    printf("Teste 5c: efeitos da guitarra (guitarra + synth)\n");
+    int len = SR * 3;
+    float *x = calloc(len, sizeof(float)), *a = calloc(len, sizeof(float)), *b = calloc(len, sizeof(float));
+    rg_seed = 7;
+    const int start = SR / 5;
+    rg_string(x, len, start, 45, 0.18f, 2.0f, SR, 0.25f);  /* pico parecido com o de uma guitarra de verdade */
+    rg_string(x, len, start + SR, 52, 0.18f, 1.0f, SR, 0.25f);
+    float in_peak = 0;
+    for (int i = 0; i < len; i++) in_peak = fmaxf(in_peak, fabsf(x[i]));
+
+    /* só synth: os efeitos da guitarra não entram */
+    params_init();
+    param_set(P_INPUT_MODE, 2); param_set(P_GTR_BLEND, 0);
+    params_smooth_snap();
+    run_engine_gtr(x, len, a);
+    params_init();
+    param_set(P_INPUT_MODE, 2); param_set(P_GTR_BLEND, 0);
+    param_set(P_GFX_AMP_ON, 1); param_set(P_GFX_DLY_ON, 1); param_set(P_GFX_REV_ON, 1);
+    params_smooth_snap();
+    run_engine_gtr(x, len, b);
+    float d = 0;
+    for (int i = 0; i < len; i++) d = fmaxf(d, fabsf(a[i] - b[i]));
+    printf("  só synth: diferença com os efeitos da guitarra ligados %.6f\n", d);
+    CHECK(d < 1e-6f, "em \"só synth\" a guitarra não deveria aparecer");
+
+    /* só guitarra, efeitos desligados: a guitarra sai limpa, sem atraso */
+    params_init();
+    param_set(P_INPUT_MODE, 2); param_set(P_GTR_BLEND, 1);
+    params_smooth_snap();
+    run_engine_gtr(x, len, a);
+    float master = param_get(P_MASTER);
+    d = 0;
+    for (int i = 0; i < len; i++) d = fmaxf(d, fabsf(a[i] - x[i] * master));
+    printf("  só guitarra, sem efeitos: diferença com a guitarra limpa %.6f\n", d);
+    CHECK(d < 1e-5f, "sem efeitos, a guitarra deveria sair limpa e sem atraso");
+
+    /* cada tipo de amp: volume parecido com o da guitarra limpa, sem atraso */
+    static const char *types[] = {"Limpo", "Crunch", "Lead", "Fuzz"};
+    for (int t = 0; t < 4; t++) {
+        params_init();
+        param_set(P_INPUT_MODE, 2); param_set(P_GTR_BLEND, 1);
+        param_set(P_GFX_AMP_ON, 1); param_set(P_GFX_AMP_TYPE, (float)t); param_set(P_GFX_DYN_ON, 1); param_set(P_GFX_GATE, -70);
+        params_smooth_snap();
+        run_engine_gtr(x, len, a);
+        float pk = 0, rms_in = 0, rms_out = 0;
+        int finite = 1, onset = -1;
+        double mean = 0;
+        for (int i = 0; i < len; i++) {
+            if (!isfinite(a[i])) finite = 0;
+            pk = fmaxf(pk, fabsf(a[i]));
+            mean += a[i];
+            if (onset < 0 && fabsf(a[i]) > 0.02f) onset = i;
+        }
+        for (int i = start; i < start + SR / 2; i++) { rms_in += x[i] * x[i]; rms_out += a[i] * a[i]; }
+        float rel = 10.0f * log10f(rms_out / rms_in);
+        float late = (onset - start) * 1000.0f / SR;
+        printf("  amp %-6s pico %.2f (entrada %.2f), volume %+5.1f dB da limpa, som começa em %.2f ms, média %.4f\n",
+               types[t], pk, in_peak, rel, late, mean / len);
+        CHECK(finite && pk > 0.08f && pk <= 1.0f, "amp %s: volume fora do normal", types[t]);
+        CHECK(rel > -9 && rel < 12, "amp %s: volume muito diferente da guitarra limpa", types[t]);
+        CHECK(late < 1.0f, "amp %s: o som deveria começar na palhetada", types[t]);
+        CHECK(fabs(mean / len) < 0.01, "amp %s: nível contínuo (DC) na saída", types[t]);
+    }
+
+    /* tudo no máximo: estável, e a cauda acaba */
+    static GtrFx g;
+    gtrfx_init(&g, SR);
+    params_init();
+    param_set(P_GFX_DYN_ON, 1); param_set(P_GFX_COMP, 1); param_set(P_GFX_AMP_ON, 1); param_set(P_GFX_AMP_TYPE, 3);
+    param_set(P_GFX_AMP_GAIN, 1); param_set(P_GFX_AMP_BASS, 12); param_set(P_GFX_AMP_MID, 12); param_set(P_GFX_AMP_TREBLE, 12);
+    param_set(P_GFX_AMP_VOL, 12); param_set(P_GFX_MOD_ON, 1); param_set(P_GFX_MOD_DEPTH, 1); param_set(P_GFX_MOD_MIX, 1);
+    param_set(P_GFX_DLY_ON, 1); param_set(P_GFX_DLY_FB, 0.95f); param_set(P_GFX_DLY_MIX, 1);
+    param_set(P_GFX_REV_ON, 1); param_set(P_GFX_REV_SIZE, 1); param_set(P_GFX_REV_MIX, 1);
+    int ok = 1;
+    for (int type = 0; type < 3; type++) {
+        param_set(P_GFX_MOD_TYPE, (float)type);
+        params_smooth_snap();
+        gtrfx_reset(&g);
+        static float l[64], r[64], in[64];
+        float worst = 0;
+        for (int pos = 0; pos < SR * 4; pos += 64) {
+            for (int i = 0; i < 64; i++) in[i] = pos + i < SR ? 0.9f * sinf((pos + i) * 0.03f) : 0.0f;
+            gtrfx_process(&g, in, l, r, 64, 120);
+            for (int i = 0; i < 64; i++) {
+                if (!isfinite(l[i]) || !isfinite(r[i])) ok = 0;
+                worst = fmaxf(worst, fmaxf(fabsf(l[i]), fabsf(r[i])));
+            }
+        }
+        printf("  tudo no máximo (modulação %d): pico %.2f\n", type, worst);
+        if (worst > 40.0f) ok = 0;
+    }
+    CHECK(ok, "efeitos da guitarra instáveis no máximo");
+
+    /* gate de ruído: chiado abaixo do limite some; a nota passa */
+    params_init();
+    param_set(P_GFX_DYN_ON, 1); param_set(P_GFX_GATE, -50); param_set(P_GFX_COMP, 0);
+    params_smooth_snap();
+    gtrfx_reset(&g);
+    float noise_out = 0, note_out = 0;
+    static float l[64], r[64], in[64];
+    for (int pos = 0; pos < SR * 2; pos += 64) {
+        for (int i = 0; i < 64; i++) {
+            int t = pos + i;
+            in[i] = 0.0003f * frand() + (t >= SR ? 0.2f * sinf(t * 0.04f) : 0.0f); /* -70 dB de chiado; depois uma nota */
+        }
+        gtrfx_process(&g, in, l, r, 64, 120);
+        for (int i = 0; i < 64; i++) {
+            int t = pos + i;
+            if (t > SR / 2 && t < SR) noise_out = fmaxf(noise_out, fabsf(l[i]));
+            if (t > SR + SR / 10) note_out = fmaxf(note_out, fabsf(l[i]));
+        }
+    }
+    printf("  gate a -50 dB: chiado %.0f dB na saída, nota %.0f dB\n", 20 * log10f(noise_out + 1e-9f), 20 * log10f(note_out + 1e-9f));
+    CHECK(noise_out < 0.0001f && note_out > 0.1f, "gate de ruído não fecha no chiado ou corta a nota");
+    gtrfx_free(&g);
+    free(x); free(a); free(b);
+    params_init();
+}
+
 static void test_smoothing(void)
 {
     printf("Teste 5b: knobs suavizados (sem degraus)\n");
@@ -1313,6 +1447,7 @@ int main(void)
     test_repick();
     test_scoop();
     test_fx();
+    test_guitar_fx();
     test_smoothing();
     test_denormals();
     test_arp();

@@ -15,6 +15,7 @@
 
 #include "arp.h"
 #include "fx.h"
+#include "gtrfx.h"
 #include "guitar.h"
 #include "gtr_direct.h"
 #include "looper.h"
@@ -40,6 +41,7 @@ typedef struct {
     float  sr;
     Synth  synth;
     Fx     fx;
+    GtrFx  gfx;    /* efeitos só da guitarra */
     Arp    arp;
     Looper looper;
     Guitar guitar;
@@ -88,7 +90,7 @@ typedef struct {
     double metro_counter;
     int    metro_beat;
     float  click_env, click_phase, click_freq;
-    float  l[ENGINE_CHUNK], r[ENGINE_CHUNK], mono[ENGINE_CHUNK];
+    float  l[ENGINE_CHUNK], r[ENGINE_CHUNK], mono[ENGINE_CHUNK], gl[ENGINE_CHUNK], gr[ENGINE_CHUNK];
     float  gtr_in[4096];
 
     /* monitoramento para a interface */

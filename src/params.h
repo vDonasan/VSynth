@@ -47,6 +47,12 @@ typedef enum {
     P_HARM_ON, P_HARM_INTERVAL, P_HARM_KEY, P_HARM_SCALE, P_HARM_LEVEL, P_HARM_SRC,
     /* saída MIDI (guitarra -> DAW) */
     P_MOUT_SRC, P_MOUT_CH, P_MOUT_BEND,
+    /* efeitos só da guitarra (o som dela que sai junto com o synth) */
+    P_GFX_DYN_ON, P_GFX_GATE, P_GFX_COMP,
+    P_GFX_AMP_ON, P_GFX_AMP_TYPE, P_GFX_AMP_GAIN, P_GFX_AMP_BASS, P_GFX_AMP_MID, P_GFX_AMP_TREBLE, P_GFX_AMP_VOL, P_GFX_CAB,
+    P_GFX_MOD_ON, P_GFX_MOD_TYPE, P_GFX_MOD_RATE, P_GFX_MOD_DEPTH, P_GFX_MOD_MIX,
+    P_GFX_DLY_ON, P_GFX_DLY_SYNC, P_GFX_DLY_TIME, P_GFX_DLY_FB, P_GFX_DLY_MIX,
+    P_GFX_REV_ON, P_GFX_REV_SIZE, P_GFX_REV_MIX,
     P_COUNT
 } ParamId;
 
@@ -108,8 +114,9 @@ int  params_read_line(const char *key, const char *value);
 int         preset_save(const char *path, int category);
 int         preset_load(const char *path);
 /* Categorias: 0 Inicial, 1 Lead, 2 Pad, 3 Baixo, 4 Teclas, 5 Pluck,
-   6 Arpejo, 7 Guitarra, 8 Meus (preset do usuário sem categoria) */
-enum { PRESET_CAT_USER = 8, PRESET_CAT_COUNT = 9 };
+   6 Arpejo, 7 Guitarra, 8 Pedais (efeitos da guitarra), 9 Meus (preset
+   do usuário sem categoria). No arquivo vai o nome, não o número. */
+enum { PRESET_CAT_PEDALS = 8, PRESET_CAT_USER = 9, PRESET_CAT_COUNT = 10 };
 const char *param_help(int id); /* dica do controle, ou NULL */
 const char *preset_cat_name(int c); /* "Pad" */
 const char *preset_cat_tag(int c);  /* "PAD" */
