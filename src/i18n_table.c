@@ -699,6 +699,6 @@ const I18nPair I18N_EN[] = {
     {"Limpo com tremolo e muito reverb, de surf music", "Clean with tremolo and lots of reverb, surf music style"},
     {"Ambiente", "Ambient"},
     {"Delay longo e reverb enorme: cada nota vira uma nuvem", "Long delay and huge reverb: every note becomes a cloud"},
-    {"Ganho da entrada da guitarra: vale para a detecção de notas e para o som dela nos pedais. Suba se a sua interface entra baixo.", "Guitar input gain: applies to note detection and to the guitar sound in the pedals. Raise it if your interface comes in quiet."},
+    {"Volume da guitarra que entra nos pedais. Suba se a sua interface entra baixo: não muda a detecção de notas (o gate é medido antes do ganho).", "Guitar level going into the pedals. Raise it if your interface comes in quiet: it doesn't change note detection (the gate is measured before the gain)."},
 };
 const int I18N_EN_COUNT = (int)(sizeof I18N_EN / sizeof I18N_EN[0]);

@@ -385,7 +385,7 @@ static const char *HELP[P_COUNT] = {
     [P_SYNTH_LEVEL]= "Volume do sintetizador antes dos efeitos.",
     MOD_HELP(0), MOD_HELP(1), MOD_HELP(2), MOD_HELP(3), MOD_HELP(4), MOD_HELP(5),
     [P_GTR_GATE]   = "Abaixo deste nível a guitarra é ignorada. Use Calibrar gate para achar o valor sozinho.",
-    [P_GTR_GAIN]   = "Ganho da entrada da guitarra: vale para a detecção de notas e para o som dela nos pedais. Suba se a sua interface entra baixo.",
+    [P_GTR_GAIN]   = "Volume da guitarra que entra nos pedais. Suba se a sua interface entra baixo: não muda a detecção de notas (o gate é medido antes do ganho).",
     [P_GTR_BLEND]  = "Quanto do som limpo da guitarra aparece junto com o synth.",
     [P_GTR_OCTAVE] = "Toca o synth oitavas acima ou abaixo do que a guitarra toca.",
     [P_GTR_BENDS]  = "O synth acompanha bends e vibrato da guitarra.",
@@ -628,7 +628,7 @@ static const struct { const char *name; int cat; const char *desc, *data; } FACT
      "decaimento=1.5;sustentacao=0.8;release=2;mod0_quantidade=1;nivel_synth=0.35;chorus_ligado=1;chorus_mix=0.5;"
      "reverb_sala=0.85;reverb_mix=0.45;gtr_mistura=0.5;"
      "gfx_dinamica_ligada=1;gfx_gate=-72;gfx_sustain=0.4;gfx_amp_ligado=1;gfx_amp_tipo=0;gfx_amp_ganho=0.3;"
-     "gfx_mod_ligada=1;gfx_mod_tipo=0;gfx_mod_vel=0.6;gfx_mod_prof=0.5;gfx_mod_mix=0.45;"
+     "gfx_mod_ligada=1;gfx_mod_tipo=0;gfx_mod_vel=0.5;gfx_mod_prof=0.3;gfx_mod_mix=0.45;"
      "gfx_reverb_ligado=1;gfx_reverb_sala=0.7;gfx_reverb_mix=0.3"},
     {"Crunch + sub", 7, "Guitarra crunch com um synth uma oitava abaixo dando peso",
      "osc1_onda=0;osc2_onda=2;osc2_desafinacao=0;osc_mix=0.2;corte=700;ressonancia=0.1;ataque=0.004;"
@@ -652,7 +652,7 @@ static const struct { const char *name; int cat; const char *desc, *data; } FACT
     /* Pedais: só a guitarra, com os efeitos dela (o synth fica mudo) */
     {"Limpo com chorus", 8, "Guitarra limpa, larga e brilhante, com chorus e um pouco de sala",
      "gtr_mistura=1;gfx_dinamica_ligada=1;gfx_gate=-72;gfx_sustain=0.35;gfx_amp_ligado=1;gfx_amp_volume=6;gfx_amp_tipo=0;"
-     "gfx_amp_ganho=0.3;gfx_amp_agudos=2;gfx_mod_ligada=1;gfx_mod_tipo=0;gfx_mod_vel=0.7;gfx_mod_prof=0.55;"
+     "gfx_amp_ganho=0.3;gfx_amp_agudos=2;gfx_mod_ligada=1;gfx_mod_tipo=0;gfx_mod_vel=0.5;gfx_mod_prof=0.3;"
      "gfx_mod_mix=0.5;gfx_reverb_ligado=1;gfx_reverb_sala=0.55;gfx_reverb_mix=0.22"},
     {"Limpo cristalino", 8, "Compressor e reverb: notas que soam iguais e duram, para dedilhados",
      "gtr_mistura=1;gfx_dinamica_ligada=1;gfx_gate=-74;gfx_sustain=0.7;gfx_amp_ligado=1;gfx_amp_volume=5;gfx_amp_tipo=0;"
@@ -684,7 +684,7 @@ static const struct { const char *name; int cat; const char *desc, *data; } FACT
      "gfx_reverb_ligado=1;gfx_reverb_sala=0.8;gfx_reverb_mix=0.4"},
     {"Ambiente", 8, "Delay longo e reverb enorme: cada nota vira uma nuvem",
      "gtr_mistura=1;gfx_dinamica_ligada=1;gfx_gate=-70;gfx_sustain=0.6;gfx_amp_ligado=1;gfx_amp_volume=2;gfx_amp_tipo=0;"
-     "gfx_amp_ganho=0.25;gfx_amp_agudos=-1;gfx_mod_ligada=1;gfx_mod_tipo=0;gfx_mod_vel=0.3;gfx_mod_prof=0.7;"
+     "gfx_amp_ganho=0.25;gfx_amp_agudos=-1;gfx_mod_ligada=1;gfx_mod_tipo=0;gfx_mod_vel=0.3;gfx_mod_prof=0.35;"
      "gfx_mod_mix=0.5;gfx_delay_ligado=1;gfx_delay_sync=1;gfx_delay_repeticoes=0.6;gfx_delay_mix=0.4;"
      "gfx_reverb_ligado=1;gfx_reverb_sala=1;gfx_reverb_mix=0.5"},
 };

@@ -233,6 +233,13 @@ void guitar_process_hop(Guitar *g, const float *hop)
 {
     /* gate e ganho podem ser mexidos na interface a qualquer momento */
     float gate = param_get(P_GTR_GATE), gain = param_get(P_GTR_GAIN);
+    /* O gate vale para o nível que chega da interface, antes do ganho: o
+       ganho também alimenta os pedais da guitarra, e subir o ganho para
+       empurrar o amp não pode deixar a detecção mais sensível (o chiado e
+       a corda anterior viravam notas erradas no ataque). A análise é feita
+       no sinal com ganho, então o gate sobe junto. */
+    float gain_db = 20.0f * log10f(gain);
+    gate += gain_db;
     g->tracker.on_db  = gate;
     g->tracker.off_db = gate - GATE_HYSTERESIS_DB;
 
@@ -432,10 +439,10 @@ void guitar_process_hop(Guitar *g, const float *hop)
     atomic_store(&g->level, level < 0 ? 0 : (level > 1 ? 1 : level));
     atomic_store(&g->st_note, g->tracker.current);
     atomic_store(&g->st_hz, hz);
-    atomic_store(&g->st_db, db);
+    atomic_store(&g->st_db, db - gain_db); /* nível da interface, como o gate */
     int left = atomic_load_explicit(&g->calib_left, memory_order_acquire);
     if (left > 0) {
-        int b = (int)lroundf(db) + 120;
+        int b = (int)lroundf(db - gain_db) + 120;
         g->calib_hist[b < 0 ? 0 : (b > 120 ? 120 : b)]++;
         atomic_store_explicit(&g->calib_left, left - 1, memory_order_release);
     }

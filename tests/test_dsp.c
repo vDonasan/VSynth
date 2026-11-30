@@ -867,6 +867,90 @@ static void test_guitar_fx(void)
     params_init();
 }
 
+/* lista de eventos de nota da análise da guitarra para um sinal */
+static int gtr_events(const float *x, int len, Event *ev, int max)
+{
+    static Guitar g;
+    EventQueue q;
+    evq_init(&q);
+    guitar_init(&g, SR, &q);
+    guitar_reset(&g);
+    int n = 0;
+    Event e;
+    for (int p = 0; p + PITCH_HOP <= len; p += PITCH_HOP) {
+        guitar_process_hop(&g, x + p);
+        while (evq_pop(&q, &e))
+            if ((e.type == EV_NOTE_ON || e.type == EV_NOTE_OFF) && n < max) ev[n++] = e;
+    }
+    guitar_free(&g);
+    return n;
+}
+
+static void test_gain_and_bends(void)
+{
+    printf("Teste 5d: ganho não muda a detecção; synth firme ao abafar a corda\n");
+    /* 1. subir o ganho (para empurrar os pedais) não pode criar notas: o
+          gate é medido no nível que chega da interface */
+    int len = SR * 4;
+    float *x = calloc(len, sizeof(float));
+    rg_seed = 99;
+    int notes[] = {40, 52, 55, 59, 64, 67};
+    for (int k = 0; k < 6; k++) rg_string(x, len, SR / 4 + k * SR / 2, notes[k], 0.03f, 0.45f, SR, 0.2f);
+    rg_background(x, len, SR, 0.0004f, 0.0006f);
+    static Event a[256], b[256];
+    params_init();
+    param_set(P_GTR_GATE, -60); param_set(P_GTR_GAIN, 1);
+    params_smooth_snap();
+    int na = gtr_events(x, len, a, 256);
+    param_set(P_GTR_GAIN, 6);
+    params_smooth_snap();
+    int nb = gtr_events(x, len, b, 256);
+    int same = na == nb;
+    for (int i = 0; same && i < na; i++) same = a[i].type == b[i].type && a[i].note == b[i].note;
+    printf("  ganho 1x: %d eventos, ganho 6x: %d eventos, %s\n", na, nb, same ? "iguais" : "DIFERENTES");
+    CHECK(same, "o ganho mudou as notas detectadas");
+
+    /* 2. corda abafada: a afinação sobe enquanto o volume despenca; o
+          synth (bends seguidos) não pode subir junto */
+    memset(x, 0, sizeof(float) * len);
+    float f0 = rg_hz(64), ph = 0;
+    int mute = SR + SR / 2, end = mute + SR / 20;
+    for (int i = SR / 4; i < end; i++) {
+        float t = (i - SR / 4) / (float)SR, amp = 0.1f * expf(-1.5f * t), cents = 0;
+        if (i >= mute) { float u = (i - mute) / (float)(end - mute); amp *= powf(10.0f, -2.5f * u); cents = 45.0f * u; }
+        ph += 6.2831853f * f0 * powf(2.0f, cents / 1200.0f) / SR;
+        x[i] = amp * (sinf(ph) + 0.4f * sinf(2 * ph) + 0.2f * sinf(3 * ph));
+    }
+    static Guitar g;
+    EventQueue q;
+    evq_init(&q);
+    params_init();
+    param_set(P_GTR_GATE, -60);
+    params_smooth_snap();
+    guitar_init(&g, SR, &q);
+    guitar_reset(&g);
+    float worst = 0, worst_attack = 0;
+    int on_at = -1;
+    Event e;
+    for (int p = 0; p + PITCH_HOP <= len; p += PITCH_HOP) {
+        guitar_process_hop(&g, x + p);
+        while (evq_pop(&q, &e)) {
+            if (e.type == EV_NOTE_ON) { on_at = p; worst_attack = fmaxf(worst_attack, fabsf(e.value - e.note) * 100); }
+            if (e.type == EV_PITCH_TRACK) {
+                float c = fabsf(e.value - e.note) * 100;
+                if (p >= mute) worst = fmaxf(worst, c);
+                else if (on_at >= 0 && p < on_at + SR / 10) worst_attack = fmaxf(worst_attack, c);
+            }
+        }
+    }
+    guitar_free(&g);
+    printf("  desvio mandado ao synth: no ataque até %.1f cents, abafando até %.1f cents (a corda subiu 45)\n", worst_attack, worst);
+    CHECK(worst < 10.0f, "o synth subiu junto com a corda abafada");
+    CHECK(worst_attack < 10.0f, "o synth começou fora da nota");
+    free(x);
+    params_init();
+}
+
 static void test_smoothing(void)
 {
     printf("Teste 5b: knobs suavizados (sem degraus)\n");
@@ -1491,6 +1575,7 @@ int main(void)
     test_scoop();
     test_fx();
     test_guitar_fx();
+    test_gain_and_bends();
     test_smoothing();
     test_denormals();
     test_arp();

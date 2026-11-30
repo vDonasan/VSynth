@@ -27,4 +27,11 @@
 #define GATE_ON_DB         -42.0f   /* nível de entrada para começar uma nota */
 #define GATE_HYSTERESIS_DB 8.0f     /* nota termina em GATE_ON_DB - histerese */
 
+/* bends seguidos pelo synth: parado na nota nos primeiros ms depois do
+   ataque, e segura o último bend quando a nota cai a menos disto acima do
+   gate (no ataque e no fim as leituras oscilam e o synth ia junto) */
+#define PITCH_BEND_SETTLE_MS 90.0f
+#define PITCH_BEND_FLOOR_DB  10.0f
+#define PITCH_BEND_MUTE_DB   1.2f  /* queda em ~9 ms que indica corda abafada */
+
 #endif
