@@ -2,13 +2,16 @@
 
 A synthesizer written in C that you can play with your **computer keyboard**,
 the **on-screen piano**, a **MIDI keyboard/controller** or a
-**guitar/microphone**.
+**guitar/microphone**. With a guitar, you can hear the synth, the guitar
+through its own amp and pedals, or both together. It runs as a standalone app
+and as a CLAP/VST3 plugin.
 
 ![Main window, Effects tab](docs/efeitos.png)
 
-> The app's interface is in Brazilian Portuguese. In this README, on-screen
-> labels are shown as they appear in the app, with a translation, e.g.
-> **Gravar** (Record).
+> The interface is in Brazilian Portuguese or English (the **PT | EN** switch
+> in the top bar). In this README, on-screen labels are shown in Portuguese,
+> as in the screenshots, with the English in parentheses, e.g. **Gravar**
+> (Record).
 
 ## Download
 
@@ -56,7 +59,9 @@ The audio goes through REAPER's own driver (ASIO etc.), so there is no extra
 delay or device setup. Every sound parameter can be automated, the project
 saves all of them, the tempo comes from the DAW, and several instances can
 run side by side. Any sample rate works: at 88.2 kHz and up, the guitar
-analysis gets a reduced copy of the input. The plugins pass the official
+analysis gets a reduced copy of the input. It is light on the CPU: with the
+guitar input at 48 kHz it uses about 3% of one core (measured with
+`bench_plugin`, see Tests). The plugins pass the official
 checkers (clap-validator and Steinberg's VST3 validator).
 
 **The plugin window is the app's own screen**: the same panels, knobs,
@@ -64,7 +69,9 @@ presets, tuner, gate calibration, oscilloscope and clickable piano, inside
 the DAW. Only what belongs to the DAW is left out (audio devices, recording,
 looper, MIDI learn). It can be resized (16:10), follows the screen scale
 (125%, 150%...), and every knob you turn there is sent to the DAW, so
-automation recording and the DAW's own controls stay in sync. It takes the
+automation recording and the DAW's own controls stay in sync. Only the parts
+of the window that change are redrawn, so an open window costs almost
+nothing while you play. It takes the
 keyboard only while you type in a field (like a preset name), so the DAW's
 shortcuts keep working. Presets you save in the plugin go to the user data
 folder (`%APPDATA%\VirtualSynth\presets` on Windows,
@@ -81,9 +88,9 @@ folder (`%APPDATA%\VirtualSynth\presets` on Windows,
   ping-pong) and reverb, as a pedalboard: switch each pedal on/off and drag to
   reorder
 - **Guitar + synth:** hear the guitar together with the synth (or alone),
-  with its own pedalboard: noise gate and compressor, an amp (Clean, Crunch,
-  Lead, Fuzz) with bass/mid/treble and a cabinet simulation, chorus/phaser/
-  tremolo, delay and reverb
+  with its own pedalboard, separate from the synth's: noise gate and
+  compressor, an amp (Clean, Crunch, Lead, Fuzz) with bass/mid/treble and a
+  cabinet simulation, chorus/phaser/tremolo, delay and reverb
 - **Arpeggiator:** 5 modes, 1/4 to 1/32, up to 4 octaves, hold
 - **Harmonizer:** adds a third, fifth, octave or a chord, following the key and
   scale (or a fixed interval). The extra voice follows guitar bends
@@ -102,8 +109,8 @@ folder (`%APPDATA%\VirtualSynth\presets` on Windows,
   Pedals presets are guitar sounds (clean, blues, crunch, solo lead, modern
   heavy, fuzz, surf, ambient); Guitar presets layer the guitar and the synth
 - **More:** WAV recording, tuner, oscilloscope, MIDI learn, sustain pedal,
-  tap tempo, full screen (F1), tooltips on every control, and settings
-  remembered between sessions
+  tap tempo, full screen (F1), tooltips on every control, Portuguese or
+  English interface, and settings remembered between sessions
 - **Low latency:** buffers from 32 samples, exclusive mode (WASAPI), ASIO
   drivers on Windows and a real round-trip latency meter
 
@@ -120,13 +127,24 @@ folder (`%APPDATA%\VirtualSynth\presets` on Windows,
 | **Guitarra** (Guitar) | Pick the audio input (ideally an audio interface) and the channel. Click **Calibrar gate** (Calibrate gate) and leave the guitar still for 2 seconds: the app measures your interface's noise inside the audio stream and sets the gate (orange line) 10 dB above it. You can also set the **Gate** knob by hand. |
 
 Guitar panel:
-- **Mistura** (Mix): blends the clean guitar with the synth. All the way left
-  is synth only.
+- **Gate:** below this level the guitar is ignored by the note detector. It
+  is measured on the level coming from the interface, so the **Ganho** knob
+  doesn't change it.
+- **Ganho** (Gain): the guitar level going into its pedals (Guitar tab).
+  Raise it if your interface comes in quiet; it doesn't change which notes are
+  detected.
+- **Mistura** (Blend): balance between the synth and the guitar's own sound.
+  All the way left is synth only, the middle is both at full level, all the
+  way right is guitar only. The Guitar tab has the same three choices as
+  buttons.
 - **Synth: Notas | Direto** (Notes | Direct): how the synth follows the guitar
   (see below).
 - **Oitava** (Octave): plays the synth 1 or 2 octaves up or down (great for
   bass lines).
-- **Bends** (Notes mode): the synth follows bends and vibrato.
+- **Bends** (Notes mode): the synth follows bends and vibrato. It starts each
+  note exactly on pitch, ignores the unsteady readings of the first 90 ms,
+  and holds still when you mute the string (muting raises the pitch up to
+  half a semitone).
 - **Ataque imediato** (Immediate attack, Notes mode): see below.
 - **Afinador** (Tuner): turns green when the string is in tune.
 
@@ -278,14 +296,22 @@ the same interface for both, or ASIO, is still the lowest-latency setup.
   on; drag a pedal by its handle to change the order. The "Cadeia de sinal"
   (signal chain) line shows the path. Delay **Tempo** in 1/8, 1/16... follows
   the BPM.
-- **Guitarra** (Guitar): what you hear: **Só synth** (synth only: the guitar
-  just plays the notes), **Synth + guitarra** (both together) or **Só
-  guitarra** (guitar only). The guitar has its own pedals here, separate from
-  the synth's: Dinâmica (noise gate and compressor), Amp (Limpo/Crunch/Lead/
-  Fuzz, gain, bass/mid/treble, volume, Caixa = cabinet), Modulação (chorus,
-  phaser, tremolo), Delay and Reverb. The **Ganho** (Gain) knob in the input
-  panel sets the guitar level for both note detection and these pedals:
-  raise it if your interface comes in quiet.
+- **Guitarra** (Guitar): choose what you hear: **Só synth** (synth only:
+  the guitar just plays the notes), **Synth + guitarra** (both together) or
+  **Só guitarra** (guitar only). The guitar's sound goes through its own
+  pedals, in this order, while the synth uses the Effects tab:
+  - **Dinâmica** (Dynamics): noise gate (cuts hiss between notes; off at the
+    minimum) and compressor (**Sustain**).
+  - **Amp:** **Limpo** (Clean), **Crunch**, **Lead** or **Fuzz**, with
+    **Ganho** (gain), **Volume**, **Graves/Médios/Agudos** (bass/mid/treble)
+    and **Caixa** (cabinet simulation; turn it off to feed a real amp). Each
+    type comes out at about the clean guitar's volume.
+  - **Modulação** (Modulation): chorus, phaser or tremolo.
+  - **Delay** (free or in time with the BPM) and **Reverb**.
+
+  The guitar starts sounding at the pick, with no added delay. The **Pedais**
+  (Pedals) presets are ready-made guitar sounds; if they sound weak or the
+  distortion barely kicks in, raise **Ganho** in the input panel.
 - **Modulação** (Modulation): each row is a cable. Example: source LFO, via
   mod wheel, destination pitch = vibrato that appears when you move the wheel.
 - **Arp / Harmonia** (Arp / Harmony): switch on the arpeggiator and hold a
@@ -304,8 +330,9 @@ the same interface for both, or ASIO, is still the lowest-latency setup.
     (Refresh) and select it here and in the DAW.
 
   Set the instrument's pitch bend range in the DAW to the same value as here
-  (default 2). To hear only the DAW, set the guitar Mix to guitar only or the
-  synth level to 0.
+  (default 2). To hear only the DAW's instrument, set the synth **Nível**
+  (Level) to 0, or choose **Só guitarra** in the Guitar tab to keep hearing
+  the guitar.
 
 ### 3. Top bar
 
@@ -313,6 +340,7 @@ the same interface for both, or ASIO, is still the lowest-latency setup.
   **browser**: categories on the left, search by name or sound ("delay",
   "vibrato"...), click to audition, double-click or Enter to close. The ↑ ↓
   keys also change preset.
+- **PT | EN:** interface language.
 - **Salvar** (Save): type a name, pick a category and press Enter. The preset
   goes to the `presets/` folder and shows up in the browser. Presets don't
   change the input, the gate or the master volume.
@@ -328,8 +356,9 @@ devices, buffer, preset and all settings in `configuracoes.ini`.
 
 | | |
 |---|---|
-| ![Preset browser](docs/presets.png) | ![Sound tab](docs/som.png) |
-| ![Arpeggiator and harmonizer](docs/arp-harmonia.png) | ![Looper](docs/looper.png) |
+| ![Guitar tab: the guitar's own pedals](docs/guitarra.png) | ![Preset browser](docs/presets.png) |
+| ![Sound tab](docs/som.png) | ![Arpeggiator and harmonizer](docs/arp-harmonia.png) |
+| ![Looper](docs/looper.png) | |
 
 ## Building
 
@@ -383,13 +412,12 @@ To use the official zip, already extracted:
 **Automatic downloads.** `.github/workflows/release.yml` builds and tests on
 all three systems on every push (the tests also run on a real Windows
 machine). To publish a new version, on the repository page go to
-**Releases → Draft a new release**, create the tag (e.g. `v1.1.0`) and click
+**Releases → Draft a new release**, create the tag (e.g. `v2.1.0`) and click
 **Publish release**. A few minutes later the three downloads are attached
-automatically. (`git tag v1.1.0 && git push --tags` works too.)
+automatically. Before that, update the version number in `CMakeLists.txt`
+(macOS and VST3 bundles) and `src/plugin_clap.c` (`VSYNTH_VERSION`).
 
 ## Code layout
-
-Translations live in `src/i18n_table.c` (Portuguese text as written in the code → English); `tr()` in `src/i18n.c` looks them up. A text missing from the table shows in Portuguese; build with `-DI18N_LOG_MISS` to list those.
 
 ```
 src/
@@ -417,6 +445,7 @@ src/
   rlsoft/       the part of raylib the interface uses, drawn in software,
                 so the plugin shows the app's screen inside the DAW
   recorder.c    WAV recording
+  i18n.c        interface language; i18n_table.c has the translations
   queue.h       lock-free queues between the threads and the audio
 tests/
   test_dsp.c        tests that run without a sound card
@@ -439,12 +468,18 @@ Rules that keep the sound click-free:
 - The plugin window is drawn in software, but only the 32x32 blocks whose
   drawing commands changed are redrawn and sent to the screen.
 
+**Translations:** the code is written with the Portuguese text, and `tr()`
+(`src/i18n.c`) looks up the English in `src/i18n_table.c`. A text missing from
+the table shows in Portuguese; build with `-DI18N_LOG_MISS` to list those.
+
 To add a parameter:
-1. Add its name in `params.h`.
+1. Add its name **at the end** of the list in `params.h` (the plugin uses the
+   position as the parameter's ID, so DAW projects keep their automation).
 2. Describe it in `params.c`.
 3. Read it with `param_get()` where the audio needs it.
 4. Write its tooltip in the `HELP` table in `params.c`.
 5. Draw the control with `ui_knob()` or `ui_param_switch()` in `gui.c`.
+6. Add the English for its label and tooltip to `i18n_table.c`.
 
 It then works with presets and MIDI learn automatically.
 
@@ -472,6 +507,9 @@ The tests:
   only" with pedals off is the clean guitar with no delay, each amp type is
   level-matched and starts at the pick, everything at maximum stays stable,
   and the noise gate closes on hiss but lets notes through;
+- check that the input gain doesn't change which notes are detected (same
+  notes at 1x and 6x), and that the synth stays on pitch at the attack and
+  while a string is being muted;
 - check every factory preset: known keys, category order and valid sound;
 - check arpeggiator timing and looper overdub/undo;
 - test the harmonizer (including bends) and the sequence sent to the DAW;
@@ -492,8 +530,11 @@ To measure the plugin's CPU use: `./build/bench_plugin ./build/VirtualSynth.clap
 (optional: sample rate, block size, effects on 0/1).
 
 To try the interface without a sound card: `./build/synth --null-audio`.
-To take a screenshot: `--screenshot screen.png`, with `--tab N`, `--mode N`
-and `--preset N` to choose what shows.
+To take a screenshot: `--screenshot screen.png`, with `--tab N` (0 Sound,
+1 Effects, 2 Modulation, 3 Arp/Harmony, 4 Looper, 5 MIDI out, 6 Guitar),
+`--mode N` (0 keyboard, 1 MIDI, 2 guitar) and `--preset N` to choose what
+shows. The interface follows the system language; set `LANG=pt_BR.UTF-8` or
+`LANG=en_US.UTF-8` to pick one.
 
 ## License
 

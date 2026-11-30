@@ -4,7 +4,7 @@
  * looper e gravação em WAV.
  *
  * Opções (úteis para testes):
- *   --tab N                abre na aba N (0 = Som ... 5 = Saída MIDI)
+ *   --tab N                abre na aba N (0 Som, 1 Efeitos, 2 Modulação, 3 Arp, 4 Looper, 5 Saída MIDI, 6 Guitarra)
  *   --mode N               entrada inicial (0 teclado, 1 MIDI, 2 guitarra)
  *   --preset N             aplica o preset de fábrica N
  *   --screenshot ARQ.png   salva uma captura no quadro 30 e fecha
