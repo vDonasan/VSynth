@@ -1163,6 +1163,49 @@ static void test_presets(void)
     printf("Teste 8: presets salvam e carregam\n");
     params_init();
     for (int i = 0; i < factory_preset_count(); i++) factory_preset_apply(i); /* todos aplicam sem erro */
+    /* todas as chaves existem e as categorias vêm em ordem (as setas ‹ ›
+       passam por uma categoria de cada vez) */
+    int bad_keys = 0, order_ok = 1;
+    for (int i = 0; i < factory_preset_count(); i++) {
+        int b = factory_preset_unknown_keys(i);
+        if (b) printf("  preset \"%s\": %d chave(s) desconhecida(s)\n", factory_preset_name(i), b);
+        bad_keys += b;
+        if (i > 0 && factory_preset_category(i) < factory_preset_category(i - 1)) order_ok = 0;
+    }
+    printf("  %d presets de fábrica, chaves desconhecidas: %d\n", factory_preset_count(), bad_keys);
+    CHECK(bad_keys == 0, "preset de fábrica com chave errada");
+    CHECK(order_ok, "presets de fábrica fora da ordem das categorias");
+
+    /* cada preset faz som válido: nota no teclado; nos de guitarra, uma
+       guitarra entrando */
+    {
+        int glen = SR * 2, quiet = 0, broken = 0;
+        float *gx = calloc(glen, sizeof(float)), *gl = calloc(glen, sizeof(float));
+        rg_seed = 3;
+        rg_string(gx, glen, SR / 10, 52, 0.18f, 1.5f, SR, 0.25f);
+        for (int i = 0; i < factory_preset_count(); i++) {
+            int cat = factory_preset_category(i);
+            static Engine e;
+            static float out[128];
+            params_init();
+            factory_preset_apply(i);
+            if (cat >= 7) param_set(P_INPUT_MODE, 2);
+            params_smooth_snap();
+            engine_init(&e, SR);
+            if (cat < 7) engine_ui_event(&e, EV_NOTE_ON, 60, 100);
+            float pk = 0;
+            for (int pos = 0; pos + 64 <= glen; pos += 64) {
+                engine_process(&e, cat >= 7 ? gx + pos : NULL, cat >= 7 ? 1 : 0, out, 64);
+                for (int k = 0; k < 128; k++) { if (!isfinite(out[k])) broken = 1; pk = fmaxf(pk, fabsf(out[k])); }
+            }
+            engine_free(&e);
+            if (pk < 0.03f) { printf("  preset \"%s\": quase sem som (pico %.3f)\n", factory_preset_name(i), pk); quiet++; }
+        }
+        free(gx); free(gl);
+        CHECK(!broken, "preset de fábrica com saída inválida");
+        CHECK(quiet == 0, "preset de fábrica sem som");
+    }
+    params_init();
     factory_preset_apply(1);
     float cut = param_get(P_CUTOFF), drive = param_get(P_DIST_DRIVE);
     param_set(P_MASTER, 0.33f); /* não faz parte do preset */

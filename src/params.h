@@ -128,5 +128,6 @@ int         factory_preset_category(int i);
 const char *factory_preset_desc(int i);
 const char *factory_preset_name(int i);
 void        factory_preset_apply(int i);
+int         factory_preset_unknown_keys(int i);
 
 #endif

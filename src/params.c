@@ -385,7 +385,7 @@ static const char *HELP[P_COUNT] = {
     [P_SYNTH_LEVEL]= "Volume do sintetizador antes dos efeitos.",
     MOD_HELP(0), MOD_HELP(1), MOD_HELP(2), MOD_HELP(3), MOD_HELP(4), MOD_HELP(5),
     [P_GTR_GATE]   = "Abaixo deste nível a guitarra é ignorada. Use Calibrar gate para achar o valor sozinho.",
-    [P_GTR_GAIN]   = "Ganho da entrada da guitarra antes da detecção de notas.",
+    [P_GTR_GAIN]   = "Ganho da entrada da guitarra: vale para a detecção de notas e para o som dela nos pedais. Suba se a sua interface entra baixo.",
     [P_GTR_BLEND]  = "Quanto do som limpo da guitarra aparece junto com o synth.",
     [P_GTR_OCTAVE] = "Toca o synth oitavas acima ou abaixo do que a guitarra toca.",
     [P_GTR_BENDS]  = "O synth acompanha bends e vibrato da guitarra.",
@@ -495,6 +495,14 @@ static const struct { const char *name; int cat; const char *desc, *data; } FACT
      "ataque=0.03;sustentacao=0.85;release=0.4;glide=0.08;roda_mod=0.5;lfo_velocidade=5.8;"
      "phaser_ligado=1;phaser_vel=0.25;phaser_mix=0.5;delay_ligado=1;delay_sync=1;"
      "delay_repeticoes=0.3;delay_mix=0.2;reverb_mix=0.3"},
+    {"Lead supersaw", 1, "Duas serras bem desafinadas, chorus e delay: lead largo de trance",
+     "osc1_onda=1;osc2_onda=1;osc2_desafinacao=0.3;osc_mix=0.5;corte=3200;ressonancia=0.2;ataque=0.01;"
+     "sustentacao=0.9;release=0.35;glide=0.03;chorus_ligado=1;chorus_vel=0.6;chorus_prof=0.8;chorus_mix=0.6;"
+     "delay_ligado=1;delay_sync=3;delay_repeticoes=0.4;delay_mix=0.25;reverb_mix=0.3"},
+    {"Lead quadrado vintage", 1, "Quadrada com filtro ressonante e vibrato lento, estilo anos 70",
+     "osc1_onda=2;osc2_onda=2;osc2_desafinacao=-12;osc_mix=0.3;corte=1600;ressonancia=0.55;ataque=0.005;"
+     "sustentacao=0.85;release=0.2;glide=0.05;roda_mod=0.35;lfo_velocidade=5;mod0_quantidade=2;"
+     "dist_ligada=1;dist_drive=6;dist_mix=0.3;delay_ligado=1;delay_sync=2;delay_repeticoes=0.25;delay_mix=0.15;reverb_mix=0.15"},
 
     {"Pad espacial", 2, "Entrada lenta, filtro que respira e reverb grande",
      "osc1_onda=1;osc2_onda=1;osc2_desafinacao=0.15;osc_mix=0.5;corte=700;ressonancia=0.2;"
@@ -510,6 +518,15 @@ static const struct { const char *name; int cat; const char *desc, *data; } FACT
      "ataque=0.6;sustentacao=0.85;release=3;mod0_quantidade=0;"
      "phaser_ligado=1;phaser_vel=0.08;phaser_prof=0.9;phaser_realim=0.7;phaser_mix=0.7;"
      "reverb_sala=0.95;reverb_abafar=0.2;reverb_mix=0.5"},
+    {"Pad quente analógico", 2, "Serras escuras que abrem devagar, com chorus largo",
+     "osc1_onda=1;osc2_onda=1;osc2_desafinacao=0.12;osc_mix=0.5;corte=500;ressonancia=0.15;ataque=1.2;"
+     "decaimento=2;sustentacao=0.85;release=3;filtro_ataque=2;filtro_decaimento=2.5;filtro_sustentacao=0.4;"
+     "mod0_quantidade=2.5;mod1_quantidade=0;chorus_ligado=1;chorus_vel=0.3;chorus_prof=0.8;chorus_mix=0.7;"
+     "reverb_sala=0.85;reverb_mix=0.4"},
+    {"Drone escuro", 2, "Tapete grave e lento que pulsa com o LFO, para trilhas",
+     "osc1_onda=1;osc2_onda=2;osc2_desafinacao=-12;osc_mix=0.45;corte=350;ressonancia=0.5;ataque=2;"
+     "sustentacao=1;release=4;mod0_quantidade=0;mod2_fonte=1;mod2_via=0;mod2_destino=1;mod2_quantidade=1.2;"
+     "lfo_velocidade=0.15;phaser_ligado=1;phaser_vel=0.05;phaser_mix=0.5;reverb_sala=1;reverb_abafar=0.6;reverb_mix=0.55"},
 
     {"Baixo grave", 3, "Quadrada com sub uma oitava abaixo e um pouco de sujeira",
      "osc1_onda=2;osc2_onda=1;osc2_desafinacao=-12;osc_mix=0.5;corte=300;ressonancia=0.55;"
@@ -522,6 +539,14 @@ static const struct { const char *name; int cat; const char *desc, *data; } FACT
     {"Sub limpo", 3, "Seno puro com oitava abaixo: só peso, sem brilho",
      "osc1_onda=0;osc2_onda=0;osc2_desafinacao=-12;osc_mix=0.45;corte=1200;ressonancia=0;"
      "ataque=0.004;sustentacao=1;release=0.1;mod0_quantidade=0;mod1_quantidade=0;reverb_ligado=0;gtr_oitava=-1"},
+    {"Baixo reese", 3, "Duas serras desafinadas e filtro fechado: grave que gira, de drum and bass",
+     "osc1_onda=1;osc2_onda=1;osc2_desafinacao=0.18;osc_mix=0.5;corte=420;ressonancia=0.3;ataque=0.005;"
+     "sustentacao=1;release=0.15;mod0_quantidade=0.5;mod1_quantidade=0;glide=0.03;"
+     "dist_ligada=1;dist_drive=10;dist_tom=2500;dist_mix=0.5;reverb_ligado=0;gtr_oitava=-1"},
+    {"Baixo pluck", 3, "Ataque estalado que some rápido, bom para linhas de baixo",
+     "osc1_onda=2;osc2_onda=0;osc2_desafinacao=-12;osc_mix=0.4;corte=260;ressonancia=0.4;ataque=0.001;"
+     "decaimento=0.35;sustentacao=0.25;release=0.1;filtro_decaimento=0.1;filtro_sustentacao=0;mod0_quantidade=4;"
+     "reverb_ligado=0;gtr_oitava=-1"},
 
     {"Órgão", 4, "Senos com vibrato pela roda e phaser de caixa rotativa",
      "osc1_onda=0;osc2_onda=0;osc2_desafinacao=12;osc_mix=0.45;corte=6000;ressonancia=0;"
@@ -536,6 +561,13 @@ static const struct { const char *name; int cat; const char *desc, *data; } FACT
      "osc1_onda=0;osc2_onda=3;osc2_desafinacao=7;osc_mix=0.35;corte=8000;ressonancia=0;"
      "ataque=0.001;decaimento=2.5;sustentacao=0;release=2.5;mod0_quantidade=0;"
      "reverb_sala=0.85;reverb_abafar=0.3;reverb_mix=0.4"},
+    {"Clavinete", 4, "Quadrada curta e funky, com phaser",
+     "osc1_onda=2;osc2_onda=1;osc2_desafinacao=12;osc_mix=0.2;corte=1800;ressonancia=0.45;ataque=0.001;"
+     "decaimento=0.4;sustentacao=0.2;release=0.08;filtro_decaimento=0.15;filtro_sustentacao=0.1;"
+     "mod0_quantidade=3;mod1_quantidade=3;phaser_ligado=1;phaser_vel=0.8;phaser_mix=0.4;reverb_mix=0.12"},
+    {"Órgão de igreja", 4, "Senos em oitavas com reverb enorme",
+     "osc1_onda=0;osc2_onda=3;osc2_desafinacao=12;osc_mix=0.5;corte=4000;ressonancia=0;ataque=0.08;"
+     "sustentacao=1;release=1.5;mod0_quantidade=0;mod1_quantidade=0;reverb_sala=1;reverb_abafar=0.4;reverb_mix=0.55"},
 
     {"Pluck com delay", 5, "Notas curtas que ecoam no tempo da música",
      "osc1_onda=3;osc2_onda=2;osc_mix=0.25;corte=500;ressonancia=0.5;decaimento=0.35;"
@@ -549,6 +581,14 @@ static const struct { const char *name; int cat; const char *desc, *data; } FACT
      "osc1_onda=0;osc2_onda=3;osc2_desafinacao=12;osc_mix=0.4;corte=3000;ressonancia=0.3;"
      "ataque=0.001;decaimento=0.45;sustentacao=0;release=0.45;filtro_decaimento=0.08;filtro_sustentacao=0;"
      "mod0_quantidade=2;reverb_sala=0.5;reverb_mix=0.25"},
+    {"Marimba", 5, "Toque de madeira, curto e redondo",
+     "osc1_onda=0;osc2_onda=0;osc2_desafinacao=24;osc_mix=0.2;corte=2400;ressonancia=0.1;ataque=0.001;"
+     "decaimento=0.6;sustentacao=0;release=0.6;filtro_decaimento=0.2;filtro_sustentacao=0;mod0_quantidade=1.5;"
+     "reverb_sala=0.45;reverb_mix=0.2"},
+    {"Steel drum", 5, "Metálico e brilhante, de música caribenha",
+     "osc1_onda=3;osc2_onda=0;osc2_desafinacao=19;osc_mix=0.35;corte=3500;ressonancia=0.35;ataque=0.002;"
+     "decaimento=0.8;sustentacao=0.05;release=0.7;filtro_decaimento=0.3;filtro_sustentacao=0.1;mod0_quantidade=2;"
+     "chorus_ligado=1;chorus_mix=0.3;reverb_mix=0.25"},
 
     {"Arpejo trance", 6, "Arpejador ligado: sobe e desce em semicolcheias a 138 BPM",
      "osc1_onda=1;osc2_onda=1;osc2_desafinacao=0.12;corte=800;ressonancia=0.6;decaimento=0.2;"
@@ -560,6 +600,16 @@ static const struct { const char *name; int cat; const char *desc, *data; } FACT
      "decaimento=0.2;sustentacao=0.2;release=0.12;filtro_decaimento=0.12;filtro_sustentacao=0.1;"
      "mod0_quantidade=3;arp_ligado=1;arp_modo=0;arp_divisao=3;arp_oitavas=2;arp_gate=0.4;bpm=118;"
      "chorus_ligado=1;chorus_mix=0.5;reverb_mix=0.25"},
+    {"Arpejo ambiente", 6, "Notas em ordem aleatória, lentas, numa sala enorme",
+     "osc1_onda=3;osc2_onda=0;osc2_desafinacao=12;osc_mix=0.3;corte=2200;ressonancia=0.2;ataque=0.01;"
+     "decaimento=0.8;sustentacao=0.2;release=1.5;mod0_quantidade=1;arp_ligado=1;arp_modo=3;arp_divisao=1;"
+     "arp_oitavas=2;arp_gate=0.7;arp_segurar=1;bpm=84;delay_ligado=1;delay_sync=3;delay_repeticoes=0.55;"
+     "delay_mix=0.35;reverb_sala=0.95;reverb_mix=0.5"},
+    {"Arpejo synthwave", 6, "Serra com filtro e delay no tempo, subindo e descendo a 100 BPM",
+     "osc1_onda=1;osc2_onda=1;osc2_desafinacao=0.1;osc_mix=0.4;corte=1100;ressonancia=0.45;decaimento=0.25;"
+     "sustentacao=0.25;release=0.2;filtro_decaimento=0.2;filtro_sustentacao=0.05;mod0_quantidade=3.5;"
+     "arp_ligado=1;arp_modo=2;arp_divisao=3;arp_oitavas=2;arp_gate=0.55;bpm=100;chorus_ligado=1;chorus_mix=0.4;"
+     "delay_ligado=1;delay_sync=3;delay_repeticoes=0.35;delay_mix=0.25;reverb_mix=0.3"},
 
     {"Guitarra harmonizada", 7, "Toca uma terça acima junto com a guitarra (escala de Dó)",
      "osc1_onda=1;osc2_onda=1;osc2_desafinacao=0.1;osc_mix=0.4;corte=1800;ressonancia=0.3;"
@@ -573,12 +623,91 @@ static const struct { const char *name; int cat; const char *desc, *data; } FACT
      "osc1_onda=1;osc2_onda=2;osc2_desafinacao=0.08;osc_mix=0.4;corte=500;ressonancia=0.5;"
      "sustentacao=1;release=0.15;gtr_mistura=0.15;mod3_quantidade=4;"
      "dist_ligada=1;dist_drive=26;dist_tom=3000;dist_mix=0.8;reverb_mix=0.2"},
+    {"Guitarra + pad", 7, "A guitarra limpa com chorus e um pad que entra devagar por trás",
+     "osc1_onda=1;osc2_onda=1;osc2_desafinacao=0.12;osc_mix=0.5;corte=900;ressonancia=0.15;ataque=0.6;"
+     "decaimento=1.5;sustentacao=0.8;release=2;mod0_quantidade=1;nivel_synth=0.35;chorus_ligado=1;chorus_mix=0.5;"
+     "reverb_sala=0.85;reverb_mix=0.45;gtr_mistura=0.5;"
+     "gfx_dinamica_ligada=1;gfx_gate=-72;gfx_sustain=0.4;gfx_amp_ligado=1;gfx_amp_tipo=0;gfx_amp_ganho=0.3;"
+     "gfx_mod_ligada=1;gfx_mod_tipo=0;gfx_mod_vel=0.6;gfx_mod_prof=0.5;gfx_mod_mix=0.45;"
+     "gfx_reverb_ligado=1;gfx_reverb_sala=0.7;gfx_reverb_mix=0.3"},
+    {"Crunch + sub", 7, "Guitarra crunch com um synth uma oitava abaixo dando peso",
+     "osc1_onda=0;osc2_onda=2;osc2_desafinacao=0;osc_mix=0.2;corte=700;ressonancia=0.1;ataque=0.004;"
+     "sustentacao=1;release=0.1;mod0_quantidade=0;mod3_quantidade=0.8;nivel_synth=0.45;reverb_ligado=0;"
+     "gtr_oitava=-1;gtr_mistura=0.5;"
+     "gfx_dinamica_ligada=1;gfx_gate=-62;gfx_sustain=0.3;gfx_amp_ligado=1;gfx_amp_tipo=1;gfx_amp_ganho=0.55;"
+     "gfx_amp_graves=2;gfx_amp_medios=1;gfx_reverb_ligado=1;gfx_reverb_sala=0.4;gfx_reverb_mix=0.15"},
+    {"Lead dobrado", 7, "Guitarra de solo distorcida com um lead de synth uma oitava acima",
+     "osc1_onda=1;osc2_onda=2;osc2_desafinacao=0.08;osc_mix=0.3;corte=2600;ressonancia=0.3;ataque=0.01;"
+     "sustentacao=0.9;release=0.3;glide=0.03;nivel_synth=0.3;gtr_oitava=1;gtr_mistura=0.5;"
+     "delay_ligado=1;delay_sync=3;delay_repeticoes=0.3;delay_mix=0.2;reverb_mix=0.2;"
+     "gfx_dinamica_ligada=1;gfx_gate=-58;gfx_sustain=0.5;gfx_amp_ligado=1;gfx_amp_tipo=2;gfx_amp_ganho=0.6;"
+     "gfx_amp_medios=3;gfx_delay_ligado=1;gfx_delay_sync=3;gfx_delay_repeticoes=0.3;gfx_delay_mix=0.25;"
+     "gfx_reverb_ligado=1;gfx_reverb_mix=0.2"},
+    {"Guitarra com cordas", 7, "Guitarra limpa e um naipe de cordas que acompanha as notas",
+     "osc1_onda=1;osc2_onda=1;osc2_desafinacao=0.22;osc_mix=0.5;corte=2200;ressonancia=0.1;ataque=0.4;"
+     "decaimento=1;sustentacao=0.9;release=1.4;mod0_quantidade=0.5;nivel_synth=0.35;chorus_ligado=1;chorus_vel=0.5;"
+     "chorus_prof=0.7;chorus_mix=0.7;reverb_sala=0.8;reverb_mix=0.4;gtr_mistura=0.5;"
+     "gfx_amp_ligado=1;gfx_amp_tipo=0;gfx_amp_ganho=0.2;gfx_reverb_ligado=1;gfx_reverb_sala=0.75;gfx_reverb_mix=0.3"},
+
+    /* Pedais: só a guitarra, com os efeitos dela (o synth fica mudo) */
+    {"Limpo com chorus", 8, "Guitarra limpa, larga e brilhante, com chorus e um pouco de sala",
+     "gtr_mistura=1;gfx_dinamica_ligada=1;gfx_gate=-72;gfx_sustain=0.35;gfx_amp_ligado=1;gfx_amp_volume=6;gfx_amp_tipo=0;"
+     "gfx_amp_ganho=0.3;gfx_amp_agudos=2;gfx_mod_ligada=1;gfx_mod_tipo=0;gfx_mod_vel=0.7;gfx_mod_prof=0.55;"
+     "gfx_mod_mix=0.5;gfx_reverb_ligado=1;gfx_reverb_sala=0.55;gfx_reverb_mix=0.22"},
+    {"Limpo cristalino", 8, "Compressor e reverb: notas que soam iguais e duram, para dedilhados",
+     "gtr_mistura=1;gfx_dinamica_ligada=1;gfx_gate=-74;gfx_sustain=0.7;gfx_amp_ligado=1;gfx_amp_volume=5;gfx_amp_tipo=0;"
+     "gfx_amp_ganho=0.15;gfx_amp_graves=-2;gfx_amp_agudos=3;gfx_reverb_ligado=1;gfx_reverb_sala=0.75;gfx_reverb_mix=0.3"},
+    {"Blues", 8, "Crunch leve que limpa quando você toca mais fraco",
+     "gtr_mistura=1;gfx_dinamica_ligada=1;gfx_gate=-66;gfx_sustain=0.2;gfx_amp_ligado=1;gfx_amp_volume=2;gfx_amp_tipo=1;"
+     "gfx_amp_ganho=0.3;gfx_amp_graves=1;gfx_amp_medios=2;gfx_amp_agudos=-1;"
+     "gfx_reverb_ligado=1;gfx_reverb_sala=0.45;gfx_reverb_mix=0.18"},
+    {"Crunch clássico", 8, "Rock dos anos 70: distorção média, médios na frente",
+     "gtr_mistura=1;gfx_dinamica_ligada=1;gfx_gate=-62;gfx_sustain=0.25;gfx_amp_ligado=1;gfx_amp_tipo=1;"
+     "gfx_amp_ganho=0.65;gfx_amp_graves=2;gfx_amp_medios=3;gfx_amp_agudos=1;"
+     "gfx_reverb_ligado=1;gfx_reverb_sala=0.4;gfx_reverb_mix=0.12"},
+    {"Lead de solo", 8, "Distorção alta com sustain, delay no tempo e reverb: pronto para solar",
+     "gtr_mistura=1;gfx_dinamica_ligada=1;gfx_gate=-56;gfx_sustain=0.55;gfx_amp_ligado=1;gfx_amp_tipo=2;"
+     "gfx_amp_ganho=0.7;gfx_amp_graves=1;gfx_amp_medios=4;gfx_amp_agudos=1;gfx_delay_ligado=1;gfx_delay_sync=3;"
+     "gfx_delay_repeticoes=0.35;gfx_delay_mix=0.25;gfx_reverb_ligado=1;gfx_reverb_sala=0.6;gfx_reverb_mix=0.2"},
+    {"Peso moderno", 8, "Lead com ganho alto, médios cavados e gate fechado: riffs pesados",
+     "gtr_mistura=1;gfx_dinamica_ligada=1;gfx_gate=-50;gfx_sustain=0.3;gfx_amp_ligado=1;gfx_amp_tipo=2;"
+     "gfx_amp_ganho=0.95;gfx_amp_graves=4;gfx_amp_medios=-5;gfx_amp_agudos=3;"
+     "gfx_reverb_ligado=1;gfx_reverb_sala=0.3;gfx_reverb_mix=0.08"},
+    {"Fuzz anos 60", 8, "Fuzz rasgado e grave, estilo psicodélico",
+     "gtr_mistura=1;gfx_dinamica_ligada=1;gfx_gate=-60;gfx_sustain=0;gfx_amp_ligado=1;gfx_amp_volume=4;gfx_amp_tipo=3;"
+     "gfx_amp_ganho=0.7;gfx_amp_graves=3;gfx_amp_medios=-2;gfx_amp_agudos=-2;"
+     "gfx_mod_ligada=1;gfx_mod_tipo=1;gfx_mod_vel=0.3;gfx_mod_prof=0.6;gfx_mod_mix=0.4;"
+     "gfx_reverb_ligado=1;gfx_reverb_sala=0.5;gfx_reverb_mix=0.18"},
+    {"Tremolo surf", 8, "Limpo com tremolo e muito reverb, de surf music",
+     "gtr_mistura=1;gfx_amp_ligado=1;gfx_amp_volume=9;gfx_amp_tipo=0;gfx_amp_ganho=0.45;gfx_amp_agudos=4;gfx_amp_graves=-2;"
+     "gfx_mod_ligada=1;gfx_mod_tipo=2;gfx_mod_vel=6;gfx_mod_prof=0.6;gfx_mod_mix=1;"
+     "gfx_reverb_ligado=1;gfx_reverb_sala=0.8;gfx_reverb_mix=0.4"},
+    {"Ambiente", 8, "Delay longo e reverb enorme: cada nota vira uma nuvem",
+     "gtr_mistura=1;gfx_dinamica_ligada=1;gfx_gate=-70;gfx_sustain=0.6;gfx_amp_ligado=1;gfx_amp_volume=2;gfx_amp_tipo=0;"
+     "gfx_amp_ganho=0.25;gfx_amp_agudos=-1;gfx_mod_ligada=1;gfx_mod_tipo=0;gfx_mod_vel=0.3;gfx_mod_prof=0.7;"
+     "gfx_mod_mix=0.5;gfx_delay_ligado=1;gfx_delay_sync=1;gfx_delay_repeticoes=0.6;gfx_delay_mix=0.4;"
+     "gfx_reverb_ligado=1;gfx_reverb_sala=1;gfx_reverb_mix=0.5"},
 };
 
 int         factory_preset_count(void) { return (int)(sizeof FACTORY / sizeof FACTORY[0]); }
 const char *factory_preset_name(int i) { return FACTORY[i].name; }
 int         factory_preset_category(int i) { return FACTORY[i].cat; }
 const char *factory_preset_desc(int i) { return FACTORY[i].desc; }
+
+/* para os testes: quantas chaves do preset não existem (erro de digitação) */
+int factory_preset_unknown_keys(int i)
+{
+    char buf[1024];
+    int bad = 0;
+    snprintf(buf, sizeof buf, "%s", FACTORY[i].data);
+    for (char *tok = strtok(buf, ";"); tok; tok = strtok(NULL, ";")) {
+        char *eq = strchr(tok, '=');
+        if (!eq) { bad++; continue; }
+        *eq = 0;
+        if (param_find(tok) < 0) bad++;
+    }
+    return bad;
+}
 
 void factory_preset_apply(int i)
 {

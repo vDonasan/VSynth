@@ -80,6 +80,10 @@ folder (`%APPDATA%\VirtualSynth\presets` on Windows,
 - **Effects:** distortion, chorus, phaser, delay (free or synced to BPM,
   ping-pong) and reverb, as a pedalboard: switch each pedal on/off and drag to
   reorder
+- **Guitar + synth:** hear the guitar together with the synth (or alone),
+  with its own pedalboard: noise gate and compressor, an amp (Clean, Crunch,
+  Lead, Fuzz) with bass/mid/treble and a cabinet simulation, chorus/phaser/
+  tremolo, delay and reverb
 - **Arpeggiator:** 5 modes, 1/4 to 1/32, up to 4 octaves, hold
 - **Harmonizer:** adds a third, fifth, octave or a chord, following the key and
   scale (or a fixed interval). The extra voice follows guitar bends
@@ -93,8 +97,10 @@ folder (`%APPDATA%\VirtualSynth\presets` on Windows,
     instead of the string
 - **Plugin:** CLAP and VST3 for REAPER and other DAWs (see above)
 - **Looper:** record, loop, overdub and undo (up to 60 s), with metronome
-- **Presets:** 21 factory presets in 7 categories (Lead, Pad, Bass, Keys,
-  Pluck, Arpeggio, Guitar) plus your own, with a browser and search
+- **Presets:** 46 factory presets in 8 categories (Lead, Pad, Bass, Keys,
+  Pluck, Arpeggio, Guitar, Pedals) plus your own, with a browser and search.
+  Pedals presets are guitar sounds (clean, blues, crunch, solo lead, modern
+  heavy, fuzz, surf, ambient); Guitar presets layer the guitar and the synth
 - **More:** WAV recording, tuner, oscilloscope, MIDI learn, sustain pedal,
   tap tempo, full screen (F1), tooltips on every control, and settings
   remembered between sessions
@@ -272,6 +278,14 @@ the same interface for both, or ASIO, is still the lowest-latency setup.
   on; drag a pedal by its handle to change the order. The "Cadeia de sinal"
   (signal chain) line shows the path. Delay **Tempo** in 1/8, 1/16... follows
   the BPM.
+- **Guitarra** (Guitar): what you hear: **Só synth** (synth only: the guitar
+  just plays the notes), **Synth + guitarra** (both together) or **Só
+  guitarra** (guitar only). The guitar has its own pedals here, separate from
+  the synth's: Dinâmica (noise gate and compressor), Amp (Limpo/Crunch/Lead/
+  Fuzz, gain, bass/mid/treble, volume, Caixa = cabinet), Modulação (chorus,
+  phaser, tremolo), Delay and Reverb. The **Ganho** (Gain) knob in the input
+  panel sets the guitar level for both note detection and these pedals:
+  raise it if your interface comes in quiet.
 - **Modulação** (Modulation): each row is a cable. Example: source LFO, via
   mod wheel, destination pitch = vibrato that appears when you move the wheel.
 - **Arp / Harmonia** (Arp / Harmony): switch on the arpeggiator and hold a
@@ -388,6 +402,9 @@ src/
   params.c      table of all parameters, tooltips, presets
   synth.c       voices, oscillators, filter, envelopes, modulation matrix
   fx.c          distortion, chorus, phaser, delay, reverb (Freeverb)
+  gtrfx.c       the guitar's own pedals: gate, compressor, amp (2x
+                oversampled) with tone stack and cabinet, modulation,
+                delay, reverb
   arp.c         arpeggiator
   looper.c      looper with overdub and undo
   pitch.c       pitch detection (YIN) and note tracker
@@ -405,6 +422,8 @@ tests/
   test_dsp.c        tests that run without a sound card
   test_midi_out.c   MIDI output bytes, with a fake PortMidi
   test_clap_host.c  loads the plugin like a DAW and checks it
+  test_gui_redraw.c the plugin window's partial redraw = full redraw
+  bench_plugin.c    the plugin's CPU use (run by hand)
 ```
 
 Rules that keep the sound click-free:
@@ -415,7 +434,10 @@ Rules that keep the sound click-free:
 - The interface, MIDI and guitar talk to it through **lock-free queues**
   (`queue.h`) and **atomic parameters** (`params.c`).
 - The guitar analysis (incremental YIN) runs inside the callback at a small,
-  constant cost per step: only the new samples enter and leave the sums.
+  constant cost per step: only the new samples enter and leave the sums,
+  in 16-sample blocks summed with SIMD (AVX2 when the CPU has it).
+- The plugin window is drawn in software, but only the 32x32 blocks whose
+  drawing commands changed are redrawn and sent to the screen.
 
 To add a parameter:
 1. Add its name in `params.h`.
@@ -430,7 +452,7 @@ It then works with presets and MIDI learn automatically.
 
 ```sh
 cmake --build build && ./build/test_dsp && ./build/test_midi_out \
-  && ./build/test_clap_host build/VirtualSynth.clap
+  && ./build/test_clap_host build/VirtualSynth.clap && ./build/test_gui_redraw
 ```
 
 The tests:
@@ -446,6 +468,11 @@ The tests:
 - check Immediate attack (sound at the pick, right note afterwards) and that
   hits on the strings without a note don't leave sound hanging;
 - check that the effects stay stable, even with every knob at maximum;
+- check the guitar's pedals: "synth only" keeps the guitar out, "guitar
+  only" with pedals off is the clean guitar with no delay, each amp type is
+  level-matched and starts at the pick, everything at maximum stays stable,
+  and the noise gate closes on hiss but lets notes through;
+- check every factory preset: known keys, category order and valid sound;
 - check arpeggiator timing and looper overdub/undo;
 - test the harmonizer (including bends) and the sequence sent to the DAW;
 - measure knob smoothing and the gain from denormal protection;
@@ -456,7 +483,13 @@ The tests:
 - render `demo.wav` with the full engine;
 - load the plugin like a DAW: MIDI and guitar sound at 44.1 to 192 kHz,
   guitar notes out as MIDI, independent instances, state save/load, text
-  round trip of every parameter. CI also runs the official clap-validator.
+  round trip of every parameter. CI also runs the official clap-validator;
+- check that the plugin window's partial redraw gives exactly the same
+  pixels as a full redraw, using the interface for 1800 frames at four
+  window sizes.
+
+To measure the plugin's CPU use: `./build/bench_plugin ./build/VirtualSynth.clap`
+(optional: sample rate, block size, effects on 0/1).
 
 To try the interface without a sound card: `./build/synth --null-audio`.
 To take a screenshot: `--screenshot screen.png`, with `--tab N`, `--mode N`
