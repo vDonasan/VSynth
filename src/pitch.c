@@ -269,6 +269,10 @@ void tracker_init(NoteTracker *t, float on_db, float hysteresis_db)
     t->tail_hops      = 15;
     t->hist_pos       = 0;
     for (int i = 0; i < 8; i++) t->db_hist[i] = -120.0f;
+    t->bend_n = t->bend_pos = 0;
+    t->bend_hold   = 0.0f;
+    t->bend_settle = 70;
+    t->bend_frozen = 0;
 }
 
 void tracker_set_hop(NoteTracker *t, int hop)
@@ -281,6 +285,7 @@ void tracker_set_hop(NoteTracker *t, int hop)
     if (t->legato_needed < 2) t->legato_needed = 2;
     t->start_window = (int)(PITCH_START_MS / 1000.0f * 48000.0f / hop + 0.5f);
     t->tail_hops    = (int)(PITCH_TAIL_MS / 1000.0f * 48000.0f / hop + 0.5f);
+    t->bend_settle  = (int)(PITCH_BEND_SETTLE_MS / 1000.0f * 48000.0f / hop + 0.5f);
 }
 
 void tracker_set_refractory(NoteTracker *t, float ms, float sr, int hop)
@@ -395,7 +400,25 @@ int tracker_process(NoteTracker *t, float hz, float db, Event *out, int max)
     int fix = fixing && abs(note - t->current) == 1;
 
     if (note == t->current && !t->attack_pending) {
-        out[n++] = mk(EV_PITCH_TRACK, note, 0, midi); /* bends e vibrato */
+        /* bends e vibrato: mediana das últimas leituras (tira picos soltos) */
+        t->bend_hist[t->bend_pos] = midi - (float)note;
+        t->bend_pos = (t->bend_pos + 1) % 7;
+        if (t->bend_n < 7) t->bend_n++;
+        float v[7];
+        int m = t->bend_n;
+        for (int i = 0; i < m; i++) v[i] = t->bend_hist[i];
+        for (int i = 1; i < m; i++) /* ordena (no máximo 7) */
+            for (int j = i; j > 0 && v[j - 1] > v[j]; j--) { float x = v[j]; v[j] = v[j - 1]; v[j - 1] = x; }
+        float dev = v[m / 2];
+        /* Abafar a corda faz a afinação subir (até meio semitom) enquanto o
+           volume despenca: uma corda soando cai ~0,1 dB em 10 ms; abafada,
+           vários dB. Daí até a próxima nota, o synth segura o bend. */
+        float db_old = t->db_hist[t->hist_pos]; /* 7 análises atrás (~9 ms) */
+        if (t->since_on > 8 && db_old - db > PITCH_BEND_MUTE_DB) t->bend_frozen = 1;
+        if (t->since_on < t->bend_settle) dev = 0.0f;                 /* ataque: a leitura ainda mistura a nota anterior */
+        else if (t->bend_frozen || db < t->off_db + PITCH_BEND_FLOOR_DB) dev = t->bend_hold; /* fim da nota: segura */
+        else t->bend_hold = dev;
+        out[n++] = mk(EV_PITCH_TRACK, note, 0, (float)note + dev);
         t->cand_count = 0;
         return n;
     }
@@ -442,9 +465,12 @@ int tracker_process(NoteTracker *t, float hz, float db, Event *out, int max)
            Sem palhetada (hammer-on, slide): o sintetizador faz legato. */
         int with_pick = t->current < 0 || t->attack_pending;
         if (t->current >= 0 && t->attack_pending) out[n++] = mk(EV_NOTE_OFF, t->current, 0, 0.0f);
-        out[n++] = mk(EV_NOTE_ON, note, db_to_velocity(t, db), midi);
+        out[n++] = mk(EV_NOTE_ON, note, db_to_velocity(t, db), (float)note); /* começa na nota; os bends vêm depois do ataque */
         t->picked_on = with_pick; /* uma correção não abre outra */
         t->since_on       = 0;
+        t->bend_n = t->bend_pos = 0;
+        t->bend_hold      = 0.0f;
+        t->bend_frozen    = 0;
         t->current        = note;
         t->cand_count     = 0;
         t->attack_pending = 0;

@@ -79,6 +79,14 @@ typedef struct {
     float db_hist[8];     /* volumes recentes, para achar a palhetada */
     int   hist_pos;
     float fast_conf;      /* acima disso, aceita a nota sem esperar confirmação */
+    /* bend mandado ao synth: mediana das últimas leituras; parado na nota
+       logo depois do ataque e segurado quando a nota já está no fim, onde
+       as leituras não são confiáveis (o synth oscilava nas notas agudas) */
+    float bend_hist[7];
+    int   bend_n, bend_pos;
+    float bend_hold;      /* último desvio confiável (semitons) */
+    int   bend_settle;    /* análises depois do NOTE_ON com o synth parado na nota */
+    int   bend_frozen;    /* a corda está sendo abafada: segura o bend até a próxima nota */
 } NoteTracker;
 
 void tracker_init(NoteTracker *t, float on_db, float hysteresis_db);
