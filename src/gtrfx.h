@@ -5,7 +5,8 @@
  *   gate de ruído + compressor -> amp (pré, distorção, graves/médios/
  *   agudos, caixa) -> modulação (chorus, phaser, tremolo) -> delay -> reverb
  *
- * Mono até o amp, estéreo depois. Lê os parâmetros P_GFX_*. Toda a memória
+ * Mono até o amp, estéreo depois. Lê os parâmetros P_GFX_* e o ganho de
+ * entrada da guitarra (P_GTR_GAIN). Toda a memória
  * é alocada em gtrfx_init; nada de malloc no callback de áudio.
  */
 #ifndef GTRFX_H

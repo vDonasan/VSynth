@@ -193,7 +193,7 @@ if(SYNTH_PLUGIN)
     # no macOS o .clap é um bundle: VirtualSynth.clap/Contents/MacOS/VirtualSynth
     set_target_properties(vsynth_clap PROPERTIES BUNDLE TRUE BUNDLE_EXTENSION clap PREFIX ""
       MACOSX_BUNDLE_GUI_IDENTIFIER com.vdonasan.virtualsynth MACOSX_BUNDLE_BUNDLE_NAME VirtualSynth
-      MACOSX_BUNDLE_BUNDLE_VERSION 1.0.7 MACOSX_BUNDLE_SHORT_VERSION_STRING 1.0.7)
+      MACOSX_BUNDLE_BUNDLE_VERSION 2.0.0 MACOSX_BUNDLE_SHORT_VERSION_STRING 2.0.0)
   else()
     set_target_properties(vsynth_clap PROPERTIES PREFIX "" SUFFIX ".clap")
   endif()
@@ -248,7 +248,7 @@ if(SYNTH_PLUGIN)
     set_target_properties(vsynth_vst3 PROPERTIES C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden PREFIX "")
     target_add_vst3_wrapper(TARGET vsynth_vst3 OUTPUT_NAME "VirtualSynth"
       SUPPORTS_ALL_NOTE_EXPRESSIONS FALSE
-      BUNDLE_IDENTIFIER com.vdonasan.virtualsynth.vst3 BUNDLE_VERSION 1.0.7)
+      BUNDLE_IDENTIFIER com.vdonasan.virtualsynth.vst3 BUNDLE_VERSION 2.0.0)
     if(MINGW)
       target_link_options(vsynth_vst3 PRIVATE -static -static-libgcc -static-libstdc++)
     endif()

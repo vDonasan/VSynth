@@ -228,7 +228,8 @@ void gtrfx_process(GtrFx *g, const float *in, float *l, float *r, int n, float b
 {
     if (n > 64) n = 64;
     float *x = g->mono;
-    memcpy(x, in, sizeof(float) * (size_t)n);
+    const float gain = param_s(P_GTR_GAIN); /* o mesmo ganho de entrada da detecção */
+    for (int i = 0; i < n; i++) x[i] = in[i] * gain;
     if (param_geti(P_GFX_DYN_ON)) dynamics(g, x, n);
     if (param_geti(P_GFX_AMP_ON)) amp(g, x, n);
     else g->amp_type = -1, g->cab_on = 0; /* ao religar, refaz os filtros */
