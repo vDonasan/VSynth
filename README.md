@@ -35,7 +35,7 @@ All versions: [Releases](https://github.com/vDonasan/VSynth/releases).
 Presets, settings and recordings are kept next to the program (on macOS, in
 `~/Library/Application Support/Virtual Synth`).
 
-**Updates:** from version 2.2.0 on, the app updates itself. When it opens it
+**Updates:** from version 2.1.0 on, the app updates itself. When it opens it
 asks GitHub for the latest version; if there is a newer one, the bottom bar
 shows **Atualizar** (Update). One click downloads it, checks it against the
 SHA-256 that GitHub publishes, replaces the program and the plugins it finds
@@ -44,7 +44,8 @@ administrator permission), and offers **Reiniciar** (Restart). Presets,
 settings and recordings are not touched. Click the version number in the
 bottom-right corner to look for a new version at any time; to stop the
 automatic check, set `procurar_atualizacoes = 0` in `configuracoes.ini`.
-Versions up to 2.1.0 have to be replaced by hand once.
+Older versions (and a 2.1.0 downloaded before the updater was added) have
+to be replaced by hand once.
 
 ### Plugin for REAPER and other DAWs (CLAP and VST3)
 

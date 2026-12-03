@@ -80,7 +80,7 @@ jobs:
           # este workflow ainda está publicando); a resposta vem pelo gh (com
           # login) e o app a lê do arquivo
           T=$(mktemp -d)
-          gh api repos/${{ github.repository }}/releases/tags/2.1.0 > "$T/rel.json"
+          gh api repos/${{ github.repository }}/releases/tags/2.0.0 > "$T/rel.json"
           export VSYNTH_ATUALIZACAO_API="file://$T/rel.json"
           cp -r VirtualSynth-Linux "$T/"
           mkdir -p "$T/home/.clap" && cp VirtualSynth-Linux/Plugins/VirtualSynth.clap "$T/home/.clap/"
@@ -155,7 +155,7 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api repos/${{ github.repository }}/releases/tags/2.1.0 > rel.json
+        run: gh api repos/${{ github.repository }}/releases/tags/2.0.0 > rel.json
       - name: Atualização pelo próprio app (de ponta a ponta, com o .exe aberto)
         env:
           VSYNTH_VERSAO_TESTE: 0.0.1
@@ -205,7 +205,7 @@ jobs:
           VSYNTH_VERSAO_TESTE: 0.0.1
         run: |
           T=$(mktemp -d)
-          gh api repos/${{ github.repository }}/releases/tags/2.1.0 > "$T/rel.json"
+          gh api repos/${{ github.repository }}/releases/tags/2.0.0 > "$T/rel.json"
           export VSYNTH_ATUALIZACAO_API="file://$T/rel.json"
           ditto VirtualSynth-macOS "$T/VirtualSynth-macOS"
           mkdir -p "$T/home/Library/Audio/Plug-Ins/CLAP" && ditto VirtualSynth-macOS/Plugins/VirtualSynth.clap "$T/home/Library/Audio/Plug-Ins/CLAP/VirtualSynth.clap"
