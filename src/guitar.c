@@ -446,6 +446,46 @@ void guitar_process_hop(Guitar *g, const float *hop)
         g->calib_hist[b < 0 ? 0 : (b > 120 ? 120 : b)]++;
         atomic_store_explicit(&g->calib_left, left - 1, memory_order_release);
     }
+    left = atomic_load_explicit(&g->pk_left, memory_order_acquire);
+    if (left > 0) {
+        if (db - gain_db > g->pk_floor) {
+            float pk = 0.0f; /* pico do trecho, na entrada (sem o ganho) */
+            for (int i = 0; i < PITCH_HOP; i++) pk = fmaxf(pk, fabsf(hop[i]));
+            int b = (int)lroundf(2.0f * (20.0f * log10f(pk + 1e-9f) + 120.0f));
+            g->pk_hist[b < 0 ? 0 : (b > 240 ? 240 : b)]++;
+        }
+        atomic_store_explicit(&g->pk_left, left - 1, memory_order_release);
+    }
+}
+
+void guitar_peak_start(Guitar *g, float seconds, float floor_db)
+{
+    atomic_store_explicit(&g->pk_left, 0, memory_order_release);
+    memset(g->pk_hist, 0, sizeof g->pk_hist);
+    g->pk_floor = floor_db;
+    atomic_store_explicit(&g->pk_left, (int)(seconds * g->sr / PITCH_HOP), memory_order_release);
+}
+
+int guitar_peak_running(const Guitar *g)
+{
+    return atomic_load_explicit((atomic_int *)&g->pk_left, memory_order_acquire) > 0;
+}
+
+int guitar_peak_result(const Guitar *g, float *peak_db, int *hops)
+{
+    if (guitar_peak_running(g)) return 0;
+    unsigned total = 0, acc = 0;
+    for (int i = 0; i <= 240; i++) total += g->pk_hist[i];
+    *hops = (int)total;
+    if (!total) { *peak_db = -120.0f; return 1; }
+    /* percentil 95: as palhetadas fortes, sem deixar um estalo solto decidir */
+    int pc = 240;
+    for (int i = 0; i <= 240; i++) {
+        acc += g->pk_hist[i];
+        if (acc >= total * 0.95f) { pc = i; break; }
+    }
+    *peak_db = pc / 2.0f - 120.0f;
+    return 1;
 }
 
 void guitar_calib_start(Guitar *g, float seconds)

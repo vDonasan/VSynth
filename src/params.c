@@ -384,7 +384,7 @@ static const char *HELP[P_COUNT] = {
     [P_GLIDE]      = "Tempo para deslizar de uma nota para a outra (portamento).",
     [P_SYNTH_LEVEL]= "Volume do sintetizador antes dos efeitos.",
     MOD_HELP(0), MOD_HELP(1), MOD_HELP(2), MOD_HELP(3), MOD_HELP(4), MOD_HELP(5),
-    [P_GTR_GATE]   = "Abaixo deste nível a guitarra é ignorada. Use Calibrar gate para achar o valor sozinho.",
+    [P_GTR_GATE]   = "Abaixo deste nível a guitarra é ignorada. Use Calibrar para achar o valor sozinho.",
     [P_GTR_GAIN]   = "Volume da guitarra que entra nos pedais. Suba se a sua interface entra baixo: não muda a detecção de notas (o gate é medido antes do ganho).",
     [P_GTR_BLEND]  = "Quanto do som limpo da guitarra aparece junto com o synth.",
     [P_GTR_OCTAVE] = "Toca o synth oitavas acima ou abaixo do que a guitarra toca.",

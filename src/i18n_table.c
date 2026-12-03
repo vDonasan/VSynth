@@ -58,7 +58,7 @@ const I18nPair I18N_EN[] = {
     {"Abafa os agudos da cauda, como uma sala com cortinas.", "Dampens the tail's highs, like a room with curtains."},
     {"Abafamento", "Damping"},
     {"Abafar", "Damp"},
-    {"Abaixo deste nível a guitarra é ignorada. Use Calibrar gate para achar o valor sozinho.", "Below this level the guitar is ignored. Use Calibrate gate to find the value automatically."},
+    {"Abaixo deste nível a guitarra é ignorada. Use Calibrar para achar o valor sozinho.", "Below this level the guitar is ignored. Use Calibrate to find the value automatically."},
     {"Abre a lista de presets, separada por categoria.", "Opens the preset list, sorted by category."},
     {"Abre o painel do fabricante para mudar o buffer e a taxa de amostragem do driver.", "Opens the manufacturer's panel to change the driver's buffer and sample rate."},
     {"Acorde", "Chord"},
@@ -728,5 +728,13 @@ const I18nPair I18N_EN[] = {
     {"A ponte entre aparelhos perdeu amostras (veja a engrenagem, no topo).", "The bridge between devices lost samples (see the gear, at the top)."},
     {"Plugin · %.0f Hz · processador %.0f%%", "Plugin · %.0f Hz · processor %.0f%%"},
     {"%.0f%% (pico %.0f%%)", "%.0f%% (peak %.0f%%)"},
+    {"Toque! %d", "Play! %d"},
+    {"Calibrar", "Calibrate"},
+    {"Calibrando (1/2): não toque e deixe as cordas paradas por 2 segundos...", "Calibrating (1/2): don't play, keep the strings still for 2 seconds..."},
+    {"Calibrando (2/2): agora toque algumas notas com força, por 4 segundos...", "Calibrating (2/2): now play a few notes hard, for 4 seconds..."},
+    {"Duas etapas: com a guitarra parada, acerta o gate pelo ruído da interface; depois, tocando forte, acerta o Ganho para os pedais.", "Two steps: with the guitar still, sets the gate from the interface noise; then, playing hard, sets the Gain for the pedals."},
+    {"Calibração: gate em %.0f dB (ruído de %.0f dB). Não ouvi notas, então o Ganho ficou como estava.", "Calibration: gate at %.0f dB (noise at %.0f dB). No notes were heard, so the Gain was left as it was."},
+    {"Calibração: a guitarra chega saturada da interface (pico %.0f dB). Baixe o ganho na interface e calibre de novo.", "Calibration: the guitar arrives clipped from the interface (peak %.0f dB). Lower the gain on the interface and calibrate again."},
+    {"Calibração: gate em %.0f dB, palhetada forte em %.0f dB, Ganho ajustado para %.1fx.", "Calibration: gate at %.0f dB, strong pick at %.0f dB, Gain set to %.1fx."},
 };
 const int I18N_EN_COUNT = (int)(sizeof I18N_EN / sizeof I18N_EN[0]);

@@ -1425,6 +1425,39 @@ static void test_gate_calibration(void)
     }
 }
 
+/* Calibrar o ganho: palhetadas com pico conhecido (e silêncio entre elas,
+   que não pode contar) -> pico medido perto do real */
+static void test_gain_calibration(void)
+{
+    printf("Teste 1g: calibrar ganho\n");
+    const float peaks[3] = {-6.0f, -18.0f, -30.0f};
+    for (int k = 0; k < 3; k++) {
+        params_init();
+        param_set(P_GTR_GAIN, 4.0f); /* o ganho não pode mudar a medida */
+        Guitar g; EventQueue q; evq_init(&q);
+        guitar_init(&g, SR, &q); guitar_reset(&g);
+        guitar_peak_start(&g, 4.0f, -60.0f);
+        float amp = powf(10.0f, peaks[k] / 20.0f), buf[PITCH_HOP];
+        int hops = 0;
+        while (guitar_peak_running(&g) && hops < 5000) {
+            for (int i = 0; i < PITCH_HOP; i++) {
+                int n = hops * PITCH_HOP + i, pos = n % SR; /* uma nota por segundo */
+                float t = pos / (float)SR;
+                buf[i] = t < 0.6f ? amp * expf(-3.0f * t) * sinf(6.2831853f * 196.0f * n / SR) : 0.0f;
+            }
+            guitar_process_hop(&g, buf);
+            Event e; while (evq_pop(&q, &e)) {}
+            hops++;
+        }
+        float pk = 0; int nh = 0;
+        int ok = guitar_peak_result(&g, &pk, &nh);
+        int pass = ok && nh > 40 && fabsf(pk - peaks[k]) <= 3.0f;
+        printf("  palhetada %5.0f dB -> medida %5.1f dB (%d trechos) %s\n", peaks[k], pk, nh, pass ? "ok" : "ERRO");
+        CHECK(pass, "calibração do ganho fora do esperado");
+        guitar_free(&g);
+    }
+}
+
 /* Nota que chega de meio tom abaixo (slide curto, palhetada forte): o
    tempo na nota errada tem que ser curto, e a nota final, a certa */
 static void test_scoop(void)
@@ -1605,6 +1638,7 @@ int main(void)
     test_direct_mode();
     test_direct_harm_arp();
     test_gate_calibration();
+    test_gain_calibration();
     test_drift();
     test_fast_attack();
     test_fast_attack_noise();

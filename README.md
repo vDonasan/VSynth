@@ -124,7 +124,7 @@ folder (`%APPDATA%\VirtualSynth\presets` on Windows,
 |---|---|
 | **Teclado** (Keyboard) | Play the two rows of letter keys (the on-screen piano shows which). ←/→ change the octave, **Space** is the sustain pedal. The computer keyboard and the on-screen piano work in any mode. |
 | **MIDI** | Pick the device from the list. If you plugged it in with the app open, click **Atualizar** (Refresh). Pitch bend, mod wheel and sustain pedal work out of the box. |
-| **Guitarra** (Guitar) | Pick the audio input (ideally an audio interface) and the channel. Click **Calibrar gate** (Calibrate gate) and leave the guitar still for 2 seconds: the app measures your interface's noise inside the audio stream and sets the gate (orange line) 10 dB above it. You can also set the **Gate** knob by hand. |
+| **Guitarra** (Guitar) | Pick the audio input (ideally an audio interface) and the channel. Click **Calibrar** (Calibrate): leave the guitar still for 2 seconds while the app measures your interface's noise and sets the gate (orange line) 10 dB above it, then play a few notes hard for 4 seconds while it sets the **Ganho** (Gain) so the pedals get the level the amps were tuned for. You can also set **Gate** and **Ganho** by hand. |
 
 Guitar panel:
 - **Gate:** below this level the guitar is ignored by the note detector. It

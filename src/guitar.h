@@ -78,6 +78,11 @@ typedef struct {
        histograma (1 dB por casa, de -120 a 0 dB) enquanto calib_left > 0 */
     atomic_int    calib_left;
     unsigned      calib_hist[121];
+    /* calibração do ganho: picos das palhetadas (0,5 dB por casa, sem o
+       ganho), só dos trechos acima de pk_floor */
+    atomic_int    pk_left;
+    unsigned      pk_hist[241];
+    float         pk_floor;
 } Guitar;
 
 int  guitar_init(Guitar *g, float sr, EventQueue *q);
@@ -90,7 +95,13 @@ void guitar_reset(Guitar *g);
    típico do ruído (percentil 70, em dB) e o gate sugerido. */
 void guitar_calib_start(Guitar *g, float seconds);
 int  guitar_calib_running(const Guitar *g);
-int  guitar_calib_result(const Guitar *g, float *noise_db, float *gate_db);                           /* esquece o estado (troca de entrada) */
+int  guitar_calib_result(const Guitar *g, float *noise_db, float *gate_db);
+/* segunda etapa: mede os picos das notas tocadas (acima de floor_db, nível
+   da interface) por 'seconds'. Resultado: pico típico de uma palhetada forte
+   (dB da interface) e quantos trechos com nota foram medidos. */
+void guitar_peak_start(Guitar *g, float seconds, float floor_db);
+int  guitar_peak_running(const Guitar *g);
+int  guitar_peak_result(const Guitar *g, float *peak_db, int *hops);                           /* esquece o estado (troca de entrada) */
 /* Do callback: acumula amostras e analisa a cada PITCH_HOP. Devolve
    quantas análises rodaram (os eventos vão para a fila q). */
 int  guitar_feed(Guitar *g, const float *mono, int frames);

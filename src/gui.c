@@ -124,7 +124,8 @@ typedef struct Gui {
     double lat_next;
 
     /* calibração do gate */
-    int    calibrating;   /* esperando o resultado da medida na thread de áudio */
+    int    calibrating;   /* 1: medindo o ruído; 2: medindo as palhetadas (na thread de áudio) */
+    float  calib_noise;
     double calib_start;
 
     /* arrastar pedais */
@@ -954,13 +955,16 @@ static void input_guitar(Gui *g, Rectangle p)
     snprintf(t, sizeof t, db < -90 ? "--" : "%.0f dB", db);
     ui_text(t, x + 36, y, 11.5f, UI_SEMIBOLD, C_TEXT);
 
-    /* calibrar: mede 2 s da guitarra parada (dentro do áudio, a cada hop)
-       e põe o gate 10 dB acima do ruído típico */
+    /* calibrar, em duas etapas:
+       1. 2 s com a guitarra parada: gate 10 dB acima do ruído típico;
+       2. 4 s tocando forte: ganho para a palhetada forte chegar a ~0,35 nos
+          pedais (o nível para o qual o amp foi acertado) */
     double now = GetTime();
     Rectangle cb = {x + w - 112, y - 6, 112, 24};
     char cl[32];
-    if (g->calibrating) snprintf(cl, sizeof cl, tr("Medindo... %d"), (int)ceil(2.0 - (now - g->calib_start)));
-    else snprintf(cl, sizeof cl, "Calibrar gate");
+    if (g->calibrating == 1) snprintf(cl, sizeof cl, tr("Medindo... %d"), (int)ceil(2.0 - (now - g->calib_start)));
+    else if (g->calibrating == 2) snprintf(cl, sizeof cl, tr("Toque! %d"), (int)ceil(4.0 - (now - g->calib_start)));
+    else snprintf(cl, sizeof cl, "Calibrar");
     if (ui_button(cb, cl, g->calibrating ? UI_BTN_AMBER : UI_BTN_NORMAL) && !g->calibrating) {
         if (!PLUGIN && engine_capture_channels(e) == 0)
             set_status(g, "Sem entrada de áudio aberta: escolha a entrada da guitarra antes de calibrar.");
@@ -968,27 +972,55 @@ static void input_guitar(Gui *g, Rectangle p)
             guitar_calib_start(&e->guitar, 2.0f);
             g->calibrating = 1;
             g->calib_start = now;
-            set_status(g, "Calibrando: não toque e deixe as cordas paradas por 2 segundos...");
+            set_status(g, "Calibrando (1/2): não toque e deixe as cordas paradas por 2 segundos...");
         }
     }
-    ui_tooltip(cb, "Mede o ruído da sua interface com a guitarra parada e põe o gate 10 dB acima dele.");
-    if (g->calibrating) {
+    ui_tooltip(cb, "Duas etapas: com a guitarra parada, acerta o gate pelo ruído da interface; depois, tocando forte, acerta o Ganho para os pedais.");
+    if (g->calibrating == 1) {
         float noise, ng;
         if (guitar_calib_result(&e->guitar, &noise, &ng)) {
-            g->calibrating = 0;
-            char msg[200];
             param_set(P_GTR_GATE, ng);
-            if (noise > -25.0f)
+            g->calib_noise = noise;
+            if (noise > -25.0f) {
+                char msg[200];
+                g->calibrating = 0;
                 snprintf(msg, sizeof msg, tr("Calibração: entrada muito alta (%.0f dB). Tocou durante a medida? Gate em %.0f dB; tente de novo."), noise, ng);
-            else if (noise + 10.0f < -70.0f)
-                snprintf(msg, sizeof msg, tr("Calibração: entrada quase sem ruído (%.0f dB). Gate no mínimo, %.0f dB: as notas soam até o fim."), noise, ng);
-            else
-                snprintf(msg, sizeof msg, tr("Calibração: ruído de %.0f dB, gate ajustado para %.0f dB."), noise, ng);
-            set_status(g, msg);
+                set_status(g, msg);
+            } else {
+                /* segunda etapa: notas acima do gate */
+                guitar_peak_start(&e->guitar, 4.0f, ng);
+                g->calibrating = 2;
+                g->calib_start = now;
+                set_status(g, "Calibrando (2/2): agora toque algumas notas com força, por 4 segundos...");
+            }
         } else if (now - g->calib_start > 4.0) { /* o áudio parou no meio */
             g->calibrating = 0;
             set_status(g, PLUGIN ? "Calibração não terminou: o áudio parou (o projeto está tocando ou a trilha armada?)."
                                  : "Calibração não terminou: a entrada de áudio parou. Confira o dispositivo.");
+        }
+    } else if (g->calibrating == 2) {
+        float pk;
+        int hops;
+        if (guitar_peak_result(&e->guitar, &pk, &hops)) {
+            g->calibrating = 0;
+            char msg[240];
+            float gate_now = param_get(P_GTR_GATE);
+            if (hops < 40) { /* menos de ~50 ms de nota: não tocou */
+                snprintf(msg, sizeof msg, tr("Calibração: gate em %.0f dB (ruído de %.0f dB). Não ouvi notas, então o Ganho ficou como estava."),
+                         gate_now, g->calib_noise);
+            } else {
+                float lin = powf(10.0f, pk / 20.0f), gain = 0.35f / fmaxf(lin, 1e-4f);
+                gain = clampf(gain, 0.25f, 16.0f);
+                param_set(P_GTR_GAIN, gain);
+                if (pk > -1.0f)
+                    snprintf(msg, sizeof msg, tr("Calibração: a guitarra chega saturada da interface (pico %.0f dB). Baixe o ganho na interface e calibre de novo."), pk);
+                else
+                    snprintf(msg, sizeof msg, tr("Calibração: gate em %.0f dB, palhetada forte em %.0f dB, Ganho ajustado para %.1fx."), gate_now, pk, gain);
+            }
+            set_status(g, msg);
+        } else if (now - g->calib_start > 6.0) {
+            g->calibrating = 0;
+            set_status(g, "Calibração não terminou: a entrada de áudio parou. Confira o dispositivo.");
         }
     }
     Rectangle m = {x, y + 18, w, 12};
