@@ -756,5 +756,8 @@ const I18nPair I18N_EN[] = {
     {"Filtro que abre e fecha no tempo do BPM (colcheias): grave de dubstep", "A filter opening and closing in time with the BPM (eighth notes): dubstep low end"},
     {"Pad picotado", "Gated pad"},
     {"Supersaw cortado em semicolcheias pelo LFO 2, no tempo do BPM: o gate de trance", "A supersaw chopped into sixteenth notes by LFO 2, in time with the BPM: the trance gate"},
+    {"Acordes", "Chords"},
+    {"Modo acordes (experimental): como Notas, e quando 2 ou 3 notas soam juntas o synth toca o acorde, uns 90 ms depois da palhetada.", "Chords mode (experimental): like Notes, and when 2 or 3 notes ring together the synth plays the chord, about 90 ms after the pick."},
+    {"Acordes (experimental): como Notas, e quando 2 ou 3 notas soam juntas o synth toca o acorde inteiro, uns 90 ms depois da palhetada. Bends não são seguidos no acorde; uma nota só volta ao normal.", "Chords (experimental): like Notes, and when 2 or 3 notes ring together the synth plays the whole chord, about 90 ms after the pick. Bends are not followed in a chord; a single note goes back to normal."},
 };
 const int I18N_EN_COUNT = (int)(sizeof I18N_EN / sizeof I18N_EN[0]);

@@ -140,6 +140,7 @@ static const ParamDef DEFS[P_COUNT] = {
     [P_LFO2_SYNC]   = {"lfo2_sync", "Tempo", 0, 9, 0, K_CHOICE, "", LFOSYNC, 0},
     [P_UNI_VOICES]  = {"unissono_vozes", "Uníssono", 1, 7, 1, K_INT, "", NULL, 0},
     [P_UNI_SPREAD]  = {"unissono_espalhar", "Espalhar", 0, 1, 0.35f, K_LIN, "%", NULL, 0},
+    [P_GTR_CHORDS]  = {"gtr_acordes", "Acordes", 0, 1, 0, K_BOOL, "", NULL, F_NOPRESET},
 };
 
 /* Os valores ficam num ParamSet. O app usa um só (o padrão); o plugin tem
@@ -473,6 +474,7 @@ static const char *HELP[P_COUNT] = {
     [P_LFO2_SHAPE]   = "Forma da onda do LFO 2. Quadrada liga e desliga; Aleatório sorteia um valor a cada ciclo.",
     [P_LFO2_SYNC]    = "Velocidade do LFO 2 seguindo o BPM, ou Livre para usar Hz.",
     [P_UNI_VOICES]   = "Cópias desafinadas de cada nota. 7 com serra = supersaw. Mais cópias gastam mais processador.",
+    [P_GTR_CHORDS]   = "Acordes (experimental): como Notas, e quando 2 ou 3 notas soam juntas o synth toca o acorde inteiro, uns 90 ms depois da palhetada. Bends não são seguidos no acorde; uma nota só volta ao normal.",
     [P_UNI_SPREAD]   = "Quanto as cópias do uníssono se desafinam entre si (até meio semitom).",
 };
 #undef MOD_HELP

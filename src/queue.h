@@ -23,7 +23,8 @@ typedef enum {
     EV_ONSET        /* guitarra: palhetada detectada, altura ainda desconhecida */
 } EventType;
 
-typedef enum { SRC_MIDI, SRC_KEYS, SRC_AUDIO, SRC_ARP, SRC_HARM } EventSource;
+typedef enum { SRC_MIDI, SRC_KEYS, SRC_AUDIO, SRC_ARP, SRC_HARM, SRC_CHORD } EventSource;
+/* SRC_CHORD: notas de cima de um acorde na guitarra (cada uma com on/off) */
 
 typedef struct {
     uint8_t type;

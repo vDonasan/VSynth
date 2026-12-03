@@ -229,6 +229,153 @@ static float read_pitch(Guitar *g, Yin *ys, Yin *ym, Yin *yl, int ok_s, int ok_m
     return hz;
 }
 
+/* ------------------------------------------------------------------ */
+/* Acordes (experimental)                                              */
+/*                                                                     */
+/* O detector monofônico erra feio num acorde (pega a nota do meio, ou */
+/* uma oitava abaixo). Quando chord.c acha 2 ou 3 notas firmes logo    */
+/* depois de uma palhetada, ele "assume": solta a nota da guitarra e   */
+/* toca as do acorde (SRC_CHORD), e as notas do detector monofônico    */
+/* ficam de fora até voltar a ser uma nota só.                         */
+/* ------------------------------------------------------------------ */
+#define CHORD_EVERY   8      /* uma análise a cada 8 passos (~11 ms) */
+#define CHORD_FROM_MS 60.0f  /* a janela (85 ms) já tem que ser mais som novo que velho */
+#define CHORD_TO_MS   300.0f /* nota nova do acorde só até aqui depois da palhetada */
+#define CHORD_BACK_MS 150.0f /* depois disto, uma nota só: volta ao modo normal */
+#define CHORD_REL     0.30f  /* força mínima relativa à nota mais forte */
+#define CHORD_REGROW  1.6f   /* já soava antes da palhetada: só se cresceu (tocada de novo) */
+
+static void chord_push(Guitar *g, int type, int m, int vel)
+{
+    Event e = {(uint8_t)type, SRC_CHORD, (uint8_t)m, (uint8_t)vel, (float)m};
+    evq_push(g->q, e);
+}
+
+static void chord_all_off(Guitar *g)
+{
+    for (int pc = 0; pc < 12; pc++) {
+        if (g->chord_on[pc] >= 0) chord_push(g, EV_NOTE_OFF, g->chord_on[pc], 0);
+        g->chord_on[pc] = -1;
+        g->chord_streak[pc] = g->chord_miss[pc] = 0;
+    }
+    g->chord_n_on = 0;
+}
+
+/* fim do acorde com uma nota ainda soando: devolve a nota ao detector */
+static void chord_release(Guitar *g)
+{
+    chord_all_off(g);
+    g->chord_takeover = 0;
+    if (g->tracker.current >= 0) {
+        float v = g->held_hz > 0 ? hz_to_midi(g->held_hz) : (float)g->tracker.current;
+        Event e = {EV_NOTE_ON, SRC_AUDIO, (uint8_t)g->tracker.current, (uint8_t)(g->last_vel > 0 ? g->last_vel : 90), v};
+        evq_push(g->q, e);
+        g->audio_note = g->tracker.current;
+    }
+}
+
+/* As notas são seguidas pelo NOME (classe, 0..11): de uma análise para a
+   outra a oitava escolhida às vezes troca (Lá2 / Lá3), o nome não. */
+static void chord_step(Guitar *g, int pick, float db)
+{
+    if (!g->chord_ok) return;
+    if (!param_geti(P_GTR_CHORDS) || param_geti(P_GTR_DIRECT)) { /* só no modo Notas */
+        if (g->chord_takeover || g->chord_n_on) chord_release(g);
+        return;
+    }
+    if (db < g->tracker.off_db && g->tracker.current < 0) { /* silêncio */
+        if (g->chord_n_on) chord_all_off(g);
+        g->chord_takeover = 0;
+    }
+    if (pick) {
+        memcpy(g->chord_pre, g->chord_last, sizeof g->chord_pre);
+        memset(g->chord_streak, 0, sizeof g->chord_streak);
+        g->chord_since = 0;
+    } else if (g->chord_since < 1 << 28) g->chord_since += PITCH_HOP;
+    if (++g->chord_tick < CHORD_EVERY) return;
+    g->chord_tick = 0;
+    if (db < g->tracker.off_db - PITCH_TAIL_DB) { memset(g->chord_last, 0, sizeof g->chord_last); return; }
+
+    int n = g->chord.n;
+    /* as últimas n amostras do histórico filtrado, em ordem */
+    for (int i = 0; i < n; i++) g->chord_buf[i] = g->hist[(g->hist_pos - (unsigned)n + (unsigned)i) & (GTR_HIST - 1)];
+    int notes[CHORD_MAX];
+    float st[CHORD_MAX];
+    int nf = chord_analyze(&g->chord, g->chord_buf, notes, st);
+    float now[12] = {0};
+    int low[12];
+    for (int pc = 0; pc < 12; pc++) low[pc] = 999;
+    for (int i = 0; i < nf; i++) {
+        if (st[i] < CHORD_REL * st[0]) continue;
+        int pc = notes[i] % 12;
+        if (st[i] > now[pc]) now[pc] = st[i];
+        if (notes[i] < low[pc]) low[pc] = notes[i];
+    }
+    /* palhetada que o detector de agudos não pegou (acorde batido por cima
+       de outro soando): o volume subiu e há uma nota forte que não estava lá
+       na análise passada */
+    float rise = db - g->chord_db;
+    g->chord_db = db;
+    if (g->chord_since * 1000.0f / g->sr > 120.0f && rise > 2.0f && nf)
+        for (int pc = 0; pc < 12; pc++)
+            if (now[pc] >= 0.5f * st[0] && now[pc] > 2.5f * g->chord_last[pc] && g->chord_on[pc] < 0) {
+                memcpy(g->chord_pre, g->chord_last, sizeof g->chord_pre);
+                memset(g->chord_streak, 0, sizeof g->chord_streak);
+                g->chord_since = (int)(CHORD_FROM_MS / 1000.0f * g->sr);
+                break;
+            }
+    memcpy(g->chord_last, now, sizeof now);
+
+    float since_ms = g->chord_since * 1000.0f / g->sr;
+    int seen[12] = {0}, stable = 0;
+    for (int pc = 0; pc < 12; pc++) {
+        if (now[pc] <= 0.0f) continue;
+        /* nota nova: logo depois da palhetada, com a corda bem acima do gate */
+        int fresh = since_ms >= CHORD_FROM_MS && since_ms <= CHORD_TO_MS && db > g->tracker.on_db + 3.0f &&
+                    (g->chord_pre[pc] <= 0.0f || now[pc] > CHORD_REGROW * g->chord_pre[pc]);
+        if (g->chord_on[pc] < 0 && !fresh) continue;
+        seen[pc] = 1;
+        g->chord_miss[pc] = 0;
+        if (g->chord_streak[pc] == 0 || low[pc] < g->chord_low[pc]) g->chord_low[pc] = low[pc];
+        if (g->chord_streak[pc] < 255) g->chord_streak[pc]++;
+        if (g->chord_streak[pc] >= 3 || g->chord_on[pc] >= 0) stable++;
+    }
+
+    if (stable >= 2) {
+        if (!g->chord_takeover) { /* o acorde assume: solta a nota da guitarra */
+            g->chord_takeover = 1;
+            if (g->audio_note >= 0) {
+                Event off = {EV_NOTE_OFF, SRC_AUDIO, (uint8_t)g->audio_note, 0, 0};
+                evq_push(g->q, off);
+                g->audio_note = -1;
+            }
+        }
+        int vel = (int)lroundf(40.0f + (db - g->tracker.on_db) * 3.0f);
+        vel = vel < 20 ? 20 : (vel > 127 ? 127 : vel);
+        for (int pc = 0; pc < 12; pc++)
+            if (seen[pc] && g->chord_on[pc] < 0 && g->chord_streak[pc] >= 3 && g->chord_n_on < CHORD_MAX) {
+                g->chord_on[pc] = g->chord_low[pc];
+                g->chord_n_on++;
+                chord_push(g, EV_NOTE_ON, g->chord_on[pc], vel);
+            }
+    } else if (g->chord_takeover && stable <= 1 && since_ms >= CHORD_BACK_MS && since_ms <= CHORD_TO_MS + 20.0f) {
+        /* depois da palhetada sobrou uma nota só: volta ao normal */
+        chord_release(g);
+        return;
+    }
+    for (int pc = 0; pc < 12; pc++) {
+        if (seen[pc]) continue;
+        g->chord_streak[pc] = 0;
+        if (g->chord_on[pc] >= 0 && ++g->chord_miss[pc] >= 5) {
+            chord_push(g, EV_NOTE_OFF, g->chord_on[pc], 0);
+            g->chord_on[pc] = -1;
+            g->chord_miss[pc] = 0;
+            g->chord_n_on--;
+        }
+    }
+    if (g->chord_takeover && g->chord_n_on == 0) chord_release(g);
+}
+
 void guitar_process_hop(Guitar *g, const float *hop)
 {
     /* gate e ganho podem ser mexidos na interface a qualquer momento */
@@ -423,8 +570,14 @@ void guitar_process_hop(Guitar *g, const float *hop)
     float prev_hz = g->held_hz;
     int n = tracker_process(&g->tracker, hz, db, ev, 4);
     for (int i = 0; i < n; i++) {
-        evq_push(g->q, ev[i]);
+        /* com um acorde tocando, as notas do detector monofônico ficam de fora */
+        if (!g->chord_takeover) {
+            evq_push(g->q, ev[i]);
+            if (ev[i].type == EV_NOTE_ON) g->audio_note = ev[i].note;
+            else if (ev[i].type == EV_NOTE_OFF && ev[i].note == g->audio_note) g->audio_note = -1;
+        }
         if (ev[i].type == EV_NOTE_ON) {
+            g->last_vel = ev[i].velocity;
             /* a nota anterior continua soando (corda deixada soar): entra na
                lista para ser cancelada; a nova sai dela */
             if (prev_note >= 0 && prev_note != ev[i].note && prev_hz > 0 && g->held_present) ring_add(g, prev_hz);
@@ -434,6 +587,7 @@ void guitar_process_hop(Guitar *g, const float *hop)
     if (g->tracker.current < 0) g->n_ring = 0; /* silêncio: nada mais soando */
     if (g->tracker.current < 0) g->held_hz = 0;
     else if (hz > 0 && (int)lroundf(hz_to_midi(hz)) == g->tracker.current) g->held_hz = hz;
+    chord_step(g, g->tracker.pick || from_silence, db);
 
     float level = (db - gate + 20.0f) / 40.0f; /* gate-20 dB -> 0, gate+20 dB -> 1 */
     atomic_store(&g->level, level < 0 ? 0 : (level > 1 ? 1 : level));
@@ -554,6 +708,14 @@ void guitar_reset(Guitar *g)
     atomic_store(&g->st_db, -120.0f);
     atomic_store(&g->level, 0.0f);
     g->held_hz = 0;
+    memset(g->chord_pre, 0, sizeof g->chord_pre);
+    memset(g->chord_last, 0, sizeof g->chord_last);
+    memset(g->chord_streak, 0, sizeof g->chord_streak);
+    memset(g->chord_miss, 0, sizeof g->chord_miss);
+    for (int pc = 0; pc < 12; pc++) g->chord_on[pc] = -1;
+    g->chord_n_on = g->chord_tick = g->chord_takeover = 0;
+    g->chord_since = 1 << 28;
+    g->audio_note = -1;
 }
 
 int guitar_init(Guitar *g, float sr, EventQueue *q)
@@ -576,6 +738,11 @@ int guitar_init(Guitar *g, float sr, EventQueue *q)
     if (yin_init(&g->cyin, sr, PITCH_WINDOW, PITCH_FMIN, PITCH_FMAX, PITCH_THRESHOLD) < 0) return -1;
     if (yin_init(&g->cyin_short, sr, PITCH_SHORT_WINDOW, PITCH_SHORT_FMIN, PITCH_FMAX, PITCH_THRESHOLD) < 0) return -1;
     if (yin_init(&g->cyin_mid, sr, PITCH_MID_WINDOW, PITCH_MID_FMIN, PITCH_FMAX, PITCH_THRESHOLD) < 0) return -1;
+    /* acordes: a janela grande cabe no histórico */
+    if (chord_init(&g->chord, sr) == 0 && g->chord.n <= GTR_HIST) {
+        g->chord_buf = malloc(g->chord.n * sizeof(float));
+        g->chord_ok = g->chord_buf != NULL;
+    }
     guitar_reset(g);
     return 0;
 }
@@ -596,6 +763,7 @@ void guitar_stop(Guitar *g)
         Event off = {EV_NOTE_OFF, SRC_AUDIO, (uint8_t)g->tracker.current, 0, 0};
         evq_push(g->q, off);
     }
+    if (g->chord_n_on) chord_all_off(g);
     guitar_reset(g);
 }
 
@@ -608,4 +776,8 @@ void guitar_free(Guitar *g)
     yin_free(&g->cyin);
     yin_free(&g->cyin_short);
     yin_free(&g->cyin_mid);
+    chord_free(&g->chord);
+    free(g->chord_buf);
+    g->chord_buf = NULL;
+    g->chord_ok = 0;
 }

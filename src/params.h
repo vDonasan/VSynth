@@ -56,6 +56,7 @@ typedef enum {
     /* LFOs no tempo do BPM, segundo LFO e uníssono (supersaw) */
     P_LFO_SYNC, P_LFO_SHAPE, P_LFO2_RATE, P_LFO2_SHAPE, P_LFO2_SYNC,
     P_UNI_VOICES, P_UNI_SPREAD,
+    P_GTR_CHORDS,
     P_COUNT
 } ParamId;
 

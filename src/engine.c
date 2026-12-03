@@ -424,6 +424,13 @@ static void route(Engine *e, Event ev, int arp_on)
         if (ev.type == EV_NOTE_ON) { e->gtr_last_note = ev.value; e->gtr_pending = 0; }
         if (param_geti(P_MOUT_SRC) == 1 || (direct && param_geti(P_MOUT_SRC) != 0)) midi_out_emit(e, &ev);
     }
+    if (ev.source == SRC_CHORD) { /* notas de cima do acorde: seguem a oitava da guitarra */
+        int n = ev.note + 12 * param_geti(P_GTR_OCTAVE);
+        if (n < 0 || n > 127) return;
+        ev.note = (uint8_t)n;
+        ev.value = (float)n;
+        if (param_geti(P_MOUT_SRC) == 1 || (e->direct_on == 1 && param_geti(P_MOUT_SRC) != 0)) midi_out_emit(e, &ev);
+    }
 
     int *slot = harm_slot(e, &ev);
     int is_on = ev.type == EV_NOTE_ON && ev.velocity > 0;

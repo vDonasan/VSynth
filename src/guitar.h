@@ -20,6 +20,7 @@
 
 #include "config.h"
 #include "pitch.h"
+#include "chord.h"
 #include "queue.h"
 
 typedef struct {
@@ -83,6 +84,28 @@ typedef struct {
     atomic_int    pk_left;
     unsigned      pk_hist[241];
     float         pk_floor;
+
+    /* acordes (experimental, P_GTR_CHORDS): o detector monofônico segue a
+       nota principal; chord.c acha 2-3 notas na janela grande e, quando
+       acha, assume (veja chord_step). Nota de acorde só começa logo depois
+       de uma palhetada, e não se já soava antes dela (corda deixada soar
+       não vira acorde) */
+    ChordDet      chord;
+    int           chord_ok;
+    float        *chord_buf;
+    int           chord_tick;
+    int           chord_since;        /* amostras desde a última palhetada */
+    /* por nome de nota (0..11) */
+    float         chord_pre[12];      /* força logo antes da palhetada */
+    float         chord_last[12];     /* na última análise */
+    unsigned char chord_streak[12], chord_miss[12];
+    int           chord_low[12];      /* oitava mais grave vista (a que toca) */
+    int           chord_on[12];       /* nota MIDI ligada, ou -1 */
+    int           chord_n_on;
+    float         chord_db;           /* nível na última análise */
+    int           chord_takeover;     /* acorde tocando: notas do detector monofônico de fora */
+    int           audio_note;         /* nota SRC_AUDIO ligada (para soltar ao assumir) */
+    int           last_vel;
 } Guitar;
 
 int  guitar_init(Guitar *g, float sr, EventQueue *q);

@@ -97,10 +97,13 @@ folder (`%APPDATA%\VirtualSynth\presets` on Windows,
 - **Arpeggiator:** 5 modes, 1/4 to 1/32, up to 4 octaves, hold
 - **Harmonizer:** adds a third, fifth, octave or a chord, following the key and
   scale (or a fixed interval). The extra voice follows guitar bends
-- **Guitar, two ways:**
+- **Guitar, three ways:**
   - **Notes mode** recognizes each note you play. It drives the synth, the
     harmonizer and the arpeggiator, and is sent out as MIDI (with pitch bend)
     to REAPER, Ableton, FL Studio, etc.
+  - **Chords mode** (experimental) is Notes mode plus simple chords: when 2 or
+    3 notes ring together, the synth (and the arpeggiator and MIDI output)
+    plays the whole chord
   - **Direct mode** uses the string's own waveform as the sound source, like
     guitar synth pedals do, and locks to the note once it is recognized. MIDI
     output and the harmonizer work here too; with the arpeggiator on, it plays
@@ -140,8 +143,8 @@ Guitar panel:
   All the way left is synth only, the middle is both at full level, all the
   way right is guitar only. The Guitar tab has the same three choices as
   buttons.
-- **Synth: Notas | Direto** (Notes | Direct): how the synth follows the guitar
-  (see below).
+- **Synth: Notas | Acordes | Direto** (Notes | Chords | Direct): how the
+  synth follows the guitar (see below).
 - **Oitava** (Octave): plays the synth 1 or 2 octaves up or down (great for
   bass lines).
 - **Bends** (Notes mode): the synth follows bends and vibrato. It starts each
@@ -216,7 +219,19 @@ notes fell from 594 to 384. Very fast lines over long-ringing strings (under
 
 **Chords:** Notes mode recognizes one note at a time. On a chord it holds a
 single note without jumping around, but that note is not always part of the
-chord. Use Direct mode for chords.
+chord. **Acordes** (Chords, experimental) adds a second detector that looks at
+a longer window (~85 ms) of the spectrum and finds up to 3 notes, one at a
+time: it picks the note whose harmonics are strongest (only if its
+fundamental is really there), removes its harmonics and looks again. When it
+finds 2 or 3 notes right after a pick, it takes over and the synth plays the
+chord, about 90 ms after the pick; when you go back to single notes, Notes
+mode takes over again. Notes are tracked by name, so octave doublings don't
+count. A string you let ring from an earlier note doesn't turn into a chord:
+a chord note has to start (or get louder) at the pick. Bends are not
+followed inside a chord. In the tests, 8 strummed chords (power chords,
+major, minor) come out with the right notes, and a phrase of open strings
+left ringing stays single notes. Direct mode still turns a chord into a
+synth fuzz with no delay.
 
 The detector runs inside the audio callback every 64 samples (1.3 ms), with
 three YIN analysis windows: short (11 ms) for notes from 180 Hz up, medium
@@ -445,6 +460,7 @@ src/
   looper.c      looper with overdub and undo
   pitch.c       pitch detection (YIN) and note tracker
   guitar.c      guitar input analysis (runs inside the audio callback)
+  chord.c       chords (experimental): up to 3 notes from the spectrum
   gtr_direct.c  Direct mode: the synth made from the string's own waveform
   midi.c        PortMidi: input, output (guitar -> MIDI) and MIDI learn
   drift.c       bridge between two devices with different clocks

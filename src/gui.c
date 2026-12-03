@@ -1060,13 +1060,25 @@ static void input_guitar(Gui *g, Rectangle p)
     /* Como o synth segue a guitarra: reconhecendo notas ou direto na onda */
     ui_text("Synth", x, y + 9, 11, UI_REGULAR, C_TEXT2);
     Rectangle ms = {x + 46, y, w - 46, 30};
+    /* três modos na mesma chave: Notas, Acordes (Notas + acordes) e Direto */
     int dm = param_geti(P_GTR_DIRECT);
-    if (ui_segmented(ms, "Notas;Direto", &dm, C_CYAN, C_CYAN_BG, C_CYAN_HI)) {
-        param_set(P_GTR_DIRECT, (float)dm);
-        set_status(g, dm ? "Modo direto: o som sai da própria corda, sem atraso. MIDI e harmonizador funcionam; com o arpejador, ele toca no lugar da corda."
-                         : "Modo notas: reconhece cada nota e o synth a toca (MIDI, harmonizador e arpejador funcionam).");
+    int seg = dm ? 2 : (param_geti(P_GTR_CHORDS) ? 1 : 0);
+    if (ui_segmented(ms, "Notas;Acordes;Direto", &seg, C_CYAN, C_CYAN_BG, C_CYAN_HI)) {
+        param_set(P_GTR_DIRECT, seg == 2 ? 1.0f : 0.0f);
+        param_set(P_GTR_CHORDS, seg == 1 ? 1.0f : 0.0f);
+        set_status(g, seg == 2 ? "Modo direto: o som sai da própria corda, sem atraso. MIDI e harmonizador funcionam; com o arpejador, ele toca no lugar da corda."
+                    : seg == 1 ? "Modo acordes (experimental): como Notas, e quando 2 ou 3 notas soam juntas o synth toca o acorde, uns 90 ms depois da palhetada."
+                               : "Modo notas: reconhece cada nota e o synth a toca (MIDI, harmonizador e arpejador funcionam).");
+        dm = seg == 2;
     }
-    ui_tooltip(ms, param_help(P_GTR_DIRECT));
+    {
+        /* dica de cada parte da chave */
+        float bw = (ms.width - 6 - 2 * 3) / 3;
+        for (int i = 0; i < 3; i++) {
+            Rectangle b = {ms.x + 3 + i * (bw + 3), ms.y, bw, ms.height};
+            ui_tooltip(b, i == 1 ? param_help(P_GTR_CHORDS) : param_help(P_GTR_DIRECT));
+        }
+    }
 
     y += 38;
     ui_text("Oitava", x, y + 8, 11, UI_REGULAR, C_TEXT2);
@@ -1089,6 +1101,7 @@ static void input_guitar(Gui *g, Rectangle p)
                 UI_REGULAR, C_TEXT2);
         ui_param_switch((Rectangle){x + w - 44, y + 5, 44, 24}, P_GTR_FAST, C_CYAN);
         ui_tooltip((Rectangle){x, y, w - 54, 34}, param_help(P_GTR_FAST));
+
     } else {
         y += 36;
         ui_text("Segue a onda da corda na hora:", x, y + 4, 11, UI_REGULAR, C_TEXT2);

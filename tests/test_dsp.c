@@ -1531,6 +1531,94 @@ static void test_gain_calibration(void)
     }
 }
 
+/* Acordes (experimental): acordes batidos (cordas com 12 ms entre si) e uma
+   frase de notas soltas deixadas soar, que não pode virar acorde */
+static void chord_string(float *x, int len, float midi, float amp, unsigned seed)
+{
+    float f0 = 440.0f * exp2f((midi - 69.0f) / 12.0f);
+    rg_seed = seed;
+    for (int h = 1; h <= 16; h++) {
+        float fh = h * f0 * sqrtf(1.0f + 0.0001f * h * h); /* corda um pouco inarmônica */
+        if (fh > 8000.0f) break;
+        float a = amp / h * (0.5f + 0.5f * fabsf(rg_rand())) * (h == 1 ? 0.7f : 1.0f), ph = rg_rand() * 3.14f;
+        for (int i = 0; i < len; i++) {
+            float t = i / (float)SR;
+            x[i] += (i < 24 ? i / 24.0f : 1.0f) * a * expf(-(1.2f + 0.5f * h) * t) * sinf(6.2831853f * fh * t + ph);
+        }
+    }
+    for (int i = 0; i < 200 && i < len; i++) x[i] += 0.15f * amp * rg_rand() * (1.0f - i / 200.0f); /* palheta */
+}
+
+static int chord_run(const float *x, int len, int chords, int check_every, unsigned short *sets, int *n_chord, int *mono, int nmono)
+{
+    params_init();
+    param_set(P_GTR_CHORDS, (float)chords);
+    Guitar g; EventQueue q; evq_init(&q);
+    guitar_init(&g, SR, &q); guitar_reset(&g);
+    int on[128] = {0}, nm = 0;
+    *n_chord = 0;
+    for (int i = 0; i + PITCH_HOP <= len; i += PITCH_HOP) {
+        if (sets && i % check_every == check_every * 3 / 5 / PITCH_HOP * PITCH_HOP) { /* no meio de cada acorde */
+            unsigned short pcs = 0;
+            for (int m = 0; m < 128; m++) if (on[m]) pcs |= 1 << (m % 12);
+            sets[i / check_every] = pcs;
+        }
+        guitar_process_hop(&g, x + i);
+        Event e;
+        while (evq_pop(&q, &e)) {
+            if (e.type == EV_NOTE_ON) {
+                if (e.source == SRC_AUDIO) {
+                    for (int m = 0; m < 128; m++) if (on[m] == 2) on[m] = 0; /* legato */
+                    if (mono && nm < nmono) mono[nm++] = e.note;
+                } else (*n_chord)++;
+                on[e.note] = e.source == SRC_AUDIO ? 2 : 1;
+            } else if (e.type == EV_NOTE_OFF) on[e.note] = 0;
+        }
+    }
+    guitar_free(&g);
+    return nm;
+}
+
+static void test_chords(void)
+{
+    printf("Teste 3i: acordes (experimental)\n");
+    static const float ch[8][3] = {{40, 47, 52}, {45, 52, 57}, {48, 52, 55}, {43, 47, 50},
+                                   {50, 57, 62}, {45, 48, 52}, {52, 56, 59}, {55, 59, 62}};
+    static const char *names[8] = {"E5", "A5", "C", "G", "D5", "Am", "E", "G"};
+    int len = SR * 8;
+    float *x = calloc(len + SR, sizeof(float));
+    for (int k = 0; k < 8; k++)
+        for (int j = 0; j < 3; j++) chord_string(x + k * SR + j * 576, SR - j * 576 - 2400, ch[k][j], 0.25f, k * 7 + j);
+    unsigned short sets[9] = {0};
+    int nch = 0, good = 0;
+    chord_run(x, len, 1, SR, sets, &nch, NULL, 0);
+    printf("  ");
+    for (int k = 0; k < 8; k++) {
+        unsigned short want = 0;
+        for (int j = 0; j < 3; j++) want |= 1 << ((int)ch[k][j] % 12);
+        int ok = sets[k] == want;
+        good += ok;
+        printf("%s %s  ", names[k], ok ? "ok" : "ERRO");
+    }
+    printf("\n  %d de 8 acordes com as notas certas %s\n", good, good >= 7 ? "ok" : "ERRO");
+    CHECK(good >= 7, "acordes não reconhecidos");
+
+    /* cordas soltas uma a uma, deixadas soar: notas soltas, nenhum acorde, e
+       as mesmas notas que com os acordes desligados */
+    static const int open_str[6] = {40, 45, 50, 55, 59, 64};
+    memset(x, 0, (len + SR) * sizeof(float));
+    for (int k = 0; k < 6; k++) chord_string(x + k * SR * 6 / 10, len - k * SR * 6 / 10 - SR, open_str[k], 0.25f, 90 + k);
+    int m_on[16], m_off[16], n1 = 0, n0, nc0 = 0;
+    n1 = chord_run(x, SR * 5, 1, SR, NULL, &nch, m_on, 16);
+    n0 = chord_run(x, SR * 5, 0, SR, NULL, &nc0, m_off, 16);
+    int same = n1 == n0;
+    for (int i = 0; i < n1 && same; i++) same = m_on[i] == m_off[i];
+    printf("  notas soltas deixadas soar: %d notas, %d de acorde, iguais ao modo Notas: %s %s\n", n1, nch, same ? "sim" : "não",
+           nch == 0 && same ? "ok" : "ERRO");
+    CHECK(nch == 0 && same, "notas soltas viraram acorde");
+    free(x);
+}
+
 /* Nota que chega de meio tom abaixo (slide curto, palhetada forte): o
    tempo na nota errada tem que ser curto, e a nota final, a certa */
 static void test_scoop(void)
@@ -1712,6 +1800,7 @@ int main(void)
     test_direct_harm_arp();
     test_gate_calibration();
     test_gain_calibration();
+    test_chords();
     test_drift();
     test_fast_attack();
     test_fast_attack_noise();
