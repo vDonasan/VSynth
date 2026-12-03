@@ -62,6 +62,7 @@ typedef struct {
     Lfo   lfo[2];
     float uph1[UNI_MAX], uph2[UNI_MAX]; /* cópias do uníssono (soltas) */
     float ic1, ic2;
+    float ic1r, ic2r, dcr_x, dcr_y; /* canal direito (uníssono estéreo) */
     Adsr  aenv, fenv;
     float velocity;
     int   gate;               /* corda soando acima do gate */
@@ -78,7 +79,7 @@ void direct_reset(Direct *d);
    próxima). Logo depois da palhetada o som vem dos cruzamentos da corda
    (atraso zero); quando a nota é confirmada, o OSC1 passa a ser um
    oscilador preso a essa frequência, e os cruzamentos só acertam a fase. */
-void direct_process(Direct *d, const Patch *p, const float *in, float *out, int n, unsigned picks,
+void direct_process(Direct *d, const Patch *p, const float *in, float *out, float *out_r, int n, unsigned picks,
                     float note_hz, int note_active);
 /* frequência que o modo direto está seguindo agora (0 = nenhuma) */
 float direct_hz(const Direct *d);

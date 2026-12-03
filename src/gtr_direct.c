@@ -59,7 +59,7 @@ static void set_band(Direct *d)
     d->lp_coef = 1.0f - expf(-TWO_PI * hi / d->sr);
 }
 
-void direct_process(Direct *d, const Patch *p, const float *in, float *out, int n, unsigned picks,
+void direct_process(Direct *d, const Patch *p, const float *in, float *out, float *out_r, int n, unsigned picks,
                     float hint_hz, int note_active)
 {
     const float sr = d->sr;
@@ -73,6 +73,8 @@ void direct_process(Direct *d, const Patch *p, const float *in, float *out, int 
     float umul[UNI_MAX];
     for (int k = 0; k < nu; k++) umul[k] = exp2f(p->uni_cents * synth_unison_pos(k, nu) / 1200.0f);
     const float ugain = 1.0f / sqrtf((float)nu);
+    float pl[UNI_MAX], pr[UNI_MAX];
+    const int stereo = out_r && synth_unison_pan(nu, p->uni_width, pl, pr);
     const float lvl_att = 1.0f - expf(-1.0f / (0.0005f * sr));
     const float lvl_rel = expf(-1.0f / (0.060f * sr));
     const float env_rel = expf(-1.0f / (0.030f * sr));
@@ -87,6 +89,8 @@ void direct_process(Direct *d, const Patch *p, const float *in, float *out, int 
     int picked = picks != d->last_pick;
     d->last_pick = picks;
     if (picked) {
+        if (p->lfo_retrig) lfo_restart(&d->lfo[0]);
+        if (p->lfo2_retrig) lfo_restart(&d->lfo[1]);
         d->off_time = 0.0f;
         d->acc_P = 0.0f;
         d->center = 0.0f;
@@ -299,15 +303,24 @@ void direct_process(Direct *d, const Patch *p, const float *in, float *out, int 
         float o2 = synth_oscillator(p->osc2_wave, d->ph2, dt2);
         d->ph1 += dt1; if (d->ph1 >= 1.0f) d->ph1 -= 1.0f;
         d->ph2 += dt2; if (d->ph2 >= 1.0f) d->ph2 -= 1.0f;
+        float o1_synced_r = o1_synced, o2r = o2;
         if (nu > 1) { /* uníssono: cópias soltas em volta das presas à corda */
-            float e1 = 0.0f, e2 = 0.0f;
+            float e1 = 0.0f, e2 = 0.0f, e1r = 0.0f, e2r = 0.0f;
             for (int k = 1; k < nu; k++) {
                 float u1 = fminf(dt1 * umul[k], 0.5f), u2 = fminf(dt2 * umul[k], 0.5f);
-                e1 += synth_oscillator(p->osc1_wave, d->uph1[k], u1);
-                e2 += synth_oscillator(p->osc2_wave, d->uph2[k], u2);
+                float c1 = synth_oscillator(p->osc1_wave, d->uph1[k], u1);
+                float c2 = synth_oscillator(p->osc2_wave, d->uph2[k], u2);
+                if (stereo) {
+                    e1 += pl[k] * c1; e2 += pl[k] * c2;
+                    e1r += pr[k] * c1; e2r += pr[k] * c2;
+                } else {
+                    e1 += c1; e2 += c2;
+                }
                 d->uph1[k] += u1; if (d->uph1[k] >= 1.0f) d->uph1[k] -= 1.0f;
                 d->uph2[k] += u2; if (d->uph2[k] >= 1.0f) d->uph2[k] -= 1.0f;
             }
+            o1_synced_r = (o1_synced + e1r) * ugain;
+            o2r = (o2 + e2r) * ugain;
             o1_synced = (o1_synced + e1) * ugain;
             o2 = (o2 + e2) * ugain;
         }
@@ -319,6 +332,11 @@ void direct_process(Direct *d, const Patch *p, const float *in, float *out, int 
         float o1 = oct == 0 ? (1.0f - d->synced) * o1_shaped + d->synced * o1_synced : o1_synced * d->synced;
         float mix = clampf(p->osc_mix + dst[DST_OSC_MIX], 0.0f, 1.0f);
         float s = (1.0f - mix) * o1 + mix * o2 * d->synced;
+        float sr_in = s;
+        if (stereo) {
+            float o1r = oct == 0 ? (1.0f - d->synced) * o1_shaped + d->synced * o1_synced_r : o1_synced_r * d->synced;
+            sr_in = (1.0f - mix) * o1r + mix * o2r * d->synced;
+        }
         /* a onda moldada (triângulo integrado, quadrada com ciclo irregular)
            pode ficar fora do zero */
         float s_dc = s - d->dcs_x + 0.9985f * d->dcs_y;
@@ -335,10 +353,26 @@ void direct_process(Direct *d, const Patch *p, const float *in, float *out, int 
         float v2 = d->ic2 + a2 * d->ic1 + a3 * v3;
         d->ic1 = 2.0f * v1 - d->ic1;
         d->ic2 = 2.0f * v2 - d->ic2;
+        float v2r = v2;
+        if (stereo) { /* o mesmo caminho no canal direito */
+            float sd = sr_in - d->dcr_x + 0.9985f * d->dcr_y;
+            d->dcr_x = sr_in;
+            d->dcr_y = sd;
+            float w3 = sd - d->ic2r;
+            float w1 = a1 * d->ic1r + a2 * w3;
+            v2r = d->ic2r + a2 * d->ic1r + a3 * w3;
+            d->ic1r = 2.0f * w1 - d->ic1r;
+            d->ic2r = 2.0f * v2r - d->ic2r;
+        } else { /* acompanha: ligar o estéreo no meio não estala */
+            d->ic1r = d->ic1; d->ic2r = d->ic2;
+            d->dcr_x = d->dcs_x; d->dcr_y = d->dcs_y;
+        }
 
         /* volume: envelope × dinâmica da corda (comprimida: a corda cai rápido) */
         float dyn = sqrtf(clampf(d->level / fmaxf(d->peak, 1e-9f), 0.0f, 1.0f));
         float gain_out = amp_env * dyn * (0.35f + 0.65f * d->velocity) * clampf(1.0f + dst[DST_AMP], 0.0f, 2.0f);
-        out[i] += tanhf(v2 * gain_out * p->volume);
+        float yl = tanhf(v2 * gain_out * p->volume);
+        out[i] += yl;
+        if (out_r) out_r[i] += stereo ? tanhf(v2r * gain_out * p->volume) : yl;
     }
 }

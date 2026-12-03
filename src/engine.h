@@ -110,7 +110,7 @@ typedef struct {
     double metro_counter;
     int    metro_beat;
     float  click_env, click_phase, click_freq;
-    float  l[ENGINE_CHUNK], r[ENGINE_CHUNK], mono[ENGINE_CHUNK], gl[ENGINE_CHUNK], gr[ENGINE_CHUNK];
+    float  l[ENGINE_CHUNK], r[ENGINE_CHUNK], mono[ENGINE_CHUNK], mono_r[ENGINE_CHUNK], gl[ENGINE_CHUNK], gr[ENGINE_CHUNK];
     float  gtr_in[4096];
 
     /* monitoramento para a interface */

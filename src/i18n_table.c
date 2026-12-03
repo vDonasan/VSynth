@@ -760,5 +760,10 @@ const I18nPair I18N_EN[] = {
     {"Modo acordes (experimental): como Notas, e quando 2 ou 3 notas soam juntas o synth toca o acorde, uns 90 ms depois da palhetada.", "Chords mode (experimental): like Notes, and when 2 or 3 notes ring together the synth plays the chord, about 90 ms after the pick."},
     {"Acordes (experimental): como Notas, e quando 2 ou 3 notas soam juntas o synth toca o acorde inteiro, uns 90 ms depois da palhetada. Bends não são seguidos no acorde; uma nota só volta ao normal.", "Chords (experimental): like Notes, and when 2 or 3 notes ring together the synth plays the whole chord, about 90 ms after the pick. Bends are not followed in a chord; a single note goes back to normal."},
     {"Calibração: a guitarra chega muito baixa (palhetada forte em %.0f dB). Ganho no máximo (16x), mas os pedais vão ter pouco sinal: suba o ganho na interface e calibre de novo.", "Calibration: the guitar arrives very low (strong pick at %.0f dB). Gain is at maximum (16x), but the pedals will get little signal: raise the gain on the interface and calibrate again."},
+    {"Largura", "Width"},
+    {"Reinicia", "Restart"},
+    {"Abre as cópias do uníssono entre a esquerda e a direita (0% = tudo no meio, em mono).", "Spreads the unison copies between left and right (0% = all in the center, mono)."},
+    {"Liga: a onda do LFO recomeça a cada nota nova (cada nota faz o mesmo movimento). Desliga: o LFO corre solto.", "On: the LFO wave starts over with each new note (every note gets the same movement). Off: the LFO runs free."},
+    {"Liga: a onda do LFO 2 recomeça a cada nota nova (cada nota faz o mesmo movimento). Desliga: o LFO corre solto.", "On: the LFO 2 wave starts over with each new note (every note gets the same movement). Off: the LFO runs free."},
 };
 const int I18N_EN_COUNT = (int)(sizeof I18N_EN / sizeof I18N_EN[0]);

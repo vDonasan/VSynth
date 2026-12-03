@@ -46,6 +46,9 @@ void synth_load_params(Synth *s)
     if (p->uni_voices < 1) p->uni_voices = 1;
     if (p->uni_voices > UNI_MAX) p->uni_voices = UNI_MAX;
     p->uni_cents   = 50.0f * param_s(P_UNI_SPREAD);
+    p->uni_width   = param_s(P_UNI_WIDTH);
+    p->lfo_retrig  = param_geti(P_LFO_RETRIG);
+    p->lfo2_retrig = param_geti(P_LFO2_RETRIG);
     p->glide       = param_s(P_GLIDE);
     p->volume      = param_s(P_SYNTH_LEVEL);
     p->mod_wheel   = param_s(P_MODWHEEL);
@@ -133,6 +136,13 @@ float lfo_rate_hz(float rate, int sync, float bpm)
     return bpm / 60.0f / beats[sync];
 }
 
+void lfo_restart(Lfo *l)
+{
+    l->ph = 0.0f;
+    l->rnd = l->rnd * 1664525u + 1013904223u; /* aleatório: valor novo */
+    l->sh = (float)(l->rnd >> 8) / 8388608.0f - 1.0f;
+}
+
 void lfo_align(Lfo *l, int sync, double beats)
 {
     static const double cyc[10] = {0, 16, 8, 4, 2, 1, 0.5, 0.25, 2.0 / 3.0, 1.0 / 3.0};
@@ -163,6 +173,18 @@ float lfo_step(Lfo *l, LfoShape shape, float rate, float sr)
         l->sh = (float)(l->rnd >> 8) / 8388608.0f - 1.0f;
     }
     return v;
+}
+
+int synth_unison_pan(int n, float width, float *gl, float *gr)
+{
+    int st = n > 1 && width > 0.001f;
+    for (int k = 0; k < n && k < UNI_MAX; k++) {
+        float pan = st ? synth_unison_pos(k, n) * width : 0.0f; /* -1 esquerda .. +1 direita */
+        float a = (pan + 1.0f) * 0.25f * PI_F;
+        gl[k] = 1.41421356f * cosf(a); /* no meio, 1 e 1: igual ao mono */
+        gr[k] = 1.41421356f * sinf(a);
+    }
+    return st;
 }
 
 float synth_unison_pos(int k, int n)
@@ -202,6 +224,10 @@ static Voice *find_held_audio_voice(Synth *s)
 
 static void voice_start(Synth *s, Voice *v, int note, float exact_note, float vel, int source)
 {
+    /* LFO que reinicia: cada ataque recomeça a onda (o LFO é um só para
+       todas as vozes, como num synth monofônico) */
+    if (s->patch.lfo_retrig) lfo_restart(&s->lfo[0]);
+    if (s->patch.lfo2_retrig) lfo_restart(&s->lfo[1]);
     int was_active = v->active;
     v->active      = 1;
     v->note        = note;
@@ -226,7 +252,7 @@ static void voice_start(Synth *s, Voice *v, int note, float exact_note, float ve
             v->uph1[k] = (h & 0xffff) / 65536.0f;
             v->uph2[k] = (h >> 16) / 65536.0f;
         }
-        v->ic1eq = v->ic2eq = 0.0f;
+        v->ic1eq = v->ic2eq = v->ic1r = v->ic2r = 0.0f;
         v->amp_env.level = v->filt_env.level = 0.0f;
     }
     /* Reaproveita o nível atual do envelope: evita estalo ao redisparar. */
@@ -396,7 +422,9 @@ int synth_active_voices(const Synth *s)
 #define DAMP_OCTAVES 2.5f
 #define DAMP_GAIN    0.6f
 
-void synth_render(Synth *s, float *out, int frames)
+void synth_render(Synth *s, float *out, int frames) { synth_render_stereo(s, out, NULL, frames); }
+
+void synth_render_stereo(Synth *s, float *out, float *out_r, int frames)
 {
     const Patch *p  = &s->patch;
     const float  sr = s->sr;
@@ -412,6 +440,11 @@ void synth_render(Synth *s, float *out, int frames)
     float umul[UNI_MAX];
     for (int k = 0; k < nu; k++) umul[k] = exp2f(p->uni_cents * synth_unison_pos(k, nu) / 1200.0f);
     const float ugain = 1.0f / sqrtf((float)nu);
+    /* uníssono estéreo: cada cópia num lugar entre esquerda e direita (as
+       que sobem de um lado, as que descem do outro). Precisa de um filtro
+       por canal; sem estéreo, o direito é cópia do esquerdo. */
+    float pl[UNI_MAX], pr[UNI_MAX];
+    const int stereo = out_r && synth_unison_pan(nu, p->uni_width, pl, pr);
 
     for (int i = 0; i < frames; i++) {
         s->input_level_smooth += (s->input_level - s->input_level_smooth) * level_coef;
@@ -419,7 +452,7 @@ void synth_render(Synth *s, float *out, int frames)
         float lfo  = lfo_step(&s->lfo[0], p->lfo_shape, p->lfo_rate, sr);
         float lfo2 = lfo_step(&s->lfo[1], p->lfo2_shape, p->lfo2_rate, sr);
 
-        float sum = 0.0f;
+        float sum = 0.0f, sum_r = 0.0f;
         for (int vi = 0; vi < MAX_VOICES; vi++) {
             Voice *v = &s->voices[vi];
             if (!v->active) continue;
@@ -452,16 +485,23 @@ void synth_render(Synth *s, float *out, int frames)
             float o2  = oscillator(p->osc2_wave, v->phase2, dt2);
             v->phase1 += dt1; if (v->phase1 >= 1.0f) v->phase1 -= 1.0f;
             v->phase2 += dt2; if (v->phase2 >= 1.0f) v->phase2 -= 1.0f;
-            if (nu > 1) { /* cópias desafinadas (a 0 é a de cima) */
+            float o1r = o1, o2r = o2;
+            if (nu > 1) { /* cópias desafinadas (a 0 é a central) */
                 for (int k = 1; k < nu; k++) {
                     float u1 = fminf(dt1 * umul[k], 0.5f), u2 = fminf(dt2 * umul[k], 0.5f);
-                    o1 += oscillator(p->osc1_wave, v->uph1[k], u1);
-                    o2 += oscillator(p->osc2_wave, v->uph2[k], u2);
+                    float c1 = oscillator(p->osc1_wave, v->uph1[k], u1);
+                    float c2 = oscillator(p->osc2_wave, v->uph2[k], u2);
+                    if (stereo) {
+                        o1 += pl[k] * c1; o2 += pl[k] * c2;
+                        o1r += pr[k] * c1; o2r += pr[k] * c2;
+                    } else {
+                        o1 += c1; o2 += c2;
+                    }
                     v->uph1[k] += u1; if (v->uph1[k] >= 1.0f) v->uph1[k] -= 1.0f;
                     v->uph2[k] += u2; if (v->uph2[k] >= 1.0f) v->uph2[k] -= 1.0f;
                 }
-                o1 *= ugain;
-                o2 *= ugain;
+                o1 *= ugain; o2 *= ugain;
+                o1r *= ugain; o2r *= ugain;
             }
             float mix = clampf(p->osc_mix + dst[DST_OSC_MIX], 0.0f, 1.0f);
             float x   = (1.0f - mix) * o1 + mix * o2;
@@ -477,6 +517,18 @@ void synth_render(Synth *s, float *out, int frames)
             float v2 = v->ic2eq + a2 * v->ic1eq + a3 * v3;
             v->ic1eq = 2.0f * v1 - v->ic1eq;
             v->ic2eq = 2.0f * v2 - v->ic2eq;
+            float v2r = v2;
+            if (stereo) { /* o mesmo filtro, no canal direito */
+                float xr = (1.0f - mix) * o1r + mix * o2r;
+                float w3 = xr - v->ic2r;
+                float w1 = a1 * v->ic1r + a2 * w3;
+                v2r = v->ic2r + a2 * v->ic1r + a3 * w3;
+                v->ic1r = 2.0f * w1 - v->ic1r;
+                v->ic2r = 2.0f * v2r - v->ic2r;
+            } else { /* acompanha: ligar o estéreo no meio da nota não estala */
+                v->ic1r = v->ic1eq;
+                v->ic2r = v->ic2eq;
+            }
 
             /* VCA */
             float gain = amp * (0.35f + 0.65f * v->velocity) * clampf(1.0f + dst[DST_AMP], 0.0f, 2.0f) *
@@ -487,7 +539,9 @@ void synth_render(Synth *s, float *out, int frames)
                 if (v->kill < 1e-4f) { v->active = 0; v->kill = 0.0f; v->amp_env.stage = ENV_IDLE; }
             }
             sum += v2 * gain;
+            sum_r += v2r * gain;
         }
         out[i] = tanhf(sum * p->volume); /* saturação suave: nunca passa de ±1 */
+        if (out_r) out_r[i] = stereo ? tanhf(sum_r * p->volume) : out[i];
     }
 }

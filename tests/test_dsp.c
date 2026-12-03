@@ -1152,6 +1152,51 @@ static void test_lfo_unison(void)
     ok = cor[0] > 0.95f && cor[1] < 0.8f && fabsf(db) < 4.0f;
     printf("  sem uníssono: repete %.2f; 7 cópias: repete %.2f, volume %+.1f dB %s\n", cor[0], cor[1], db, ok ? "ok" : "ERRO");
     CHECK(ok, "uníssono não espalhou ou mudou demais o volume");
+
+    /* uníssono estéreo: com largura, os dois lados diferem (e têm volume
+       parecido); largura 0, os dois lados iguais */
+    static float bl[SR / 2], br[SR / 2];
+    float corr_lr[2], bal = 0;
+    int same_lr = 1;
+    for (int w = 0; w < 2; w++) {
+        params_init();
+        param_set(P_OSC1_WAVE, WAVE_SAW); param_set(P_OSC_MIX, 0); param_set(P_CUTOFF, 8000); param_set(P_SUSTAIN, 1.0f);
+        param_set(P_UNI_VOICES, 7); param_set(P_UNI_SPREAD, 0.5f); param_set(P_UNI_WIDTH, w ? 1.0f : 0.0f);
+        params_smooth_snap();
+        synth_init(&s, SR);
+        synth_load_params(&s);
+        Event on = {EV_NOTE_ON, SRC_KEYS, 57, 100, 0};
+        synth_handle_event(&s, &on);
+        synth_render_stereo(&s, bl, br, SR / 2);
+        double xy = 0, xx = 0, yy = 0;
+        for (int i = SR / 10; i < SR / 2; i++) {
+            xy += bl[i] * br[i]; xx += bl[i] * bl[i]; yy += br[i] * br[i];
+            if (!w && bl[i] != br[i]) same_lr = 0;
+        }
+        corr_lr[w] = (float)(xy / sqrt(xx * yy + 1e-12));
+        if (w) bal = 10.0f * log10f((float)(xx / (yy + 1e-12)));
+    }
+    ok = same_lr && corr_lr[1] < 0.7f && fabsf(bal) < 3.0f;
+    printf("  estéreo: largura 0 -> lados iguais: %s; largura 100%% -> semelhança %.2f, equilíbrio %+.1f dB %s\n",
+           same_lr ? "sim" : "não", corr_lr[1], bal, ok ? "ok" : "ERRO");
+    CHECK(ok, "uníssono estéreo errado");
+
+    /* LFO que reinicia: a nota nova começa do começo da onda */
+    float ph_on = -1, ph_off = -1;
+    for (int r = 0; r < 2; r++) {
+        params_init();
+        param_set(P_LFO_RETRIG, (float)r);
+        params_smooth_snap();
+        synth_init(&s, SR);
+        synth_load_params(&s);
+        synth_render(&s, buf, SR / 3); /* o LFO anda sozinho antes da nota */
+        Event on = {EV_NOTE_ON, SRC_KEYS, 60, 100, 0};
+        synth_handle_event(&s, &on);
+        if (r) ph_on = s.lfo[0].ph; else ph_off = s.lfo[0].ph;
+    }
+    ok = ph_on == 0.0f && ph_off > 0.0f;
+    printf("  LFO reinicia: fase na nota nova %.3f (ligado), %.3f (desligado) %s\n", ph_on, ph_off, ok ? "ok" : "ERRO");
+    CHECK(ok, "LFO não reiniciou na nota");
 }
 
 static void test_arp(void)

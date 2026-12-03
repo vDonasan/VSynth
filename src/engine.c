@@ -620,7 +620,9 @@ static void engine_process_inner(Engine *e, const float *in, int in_channels, fl
 
     /* LFOs no tempo presos à grade da DAW (a cada bloco: sem deriva) */
     if (e->host_beats >= 0.0) {
-        int s1 = param_geti(P_LFO_SYNC), s2 = param_geti(P_LFO2_SYNC);
+        /* um LFO que reinicia a cada nota segue a nota, não a grade */
+        int s1 = param_geti(P_LFO_RETRIG) ? 0 : param_geti(P_LFO_SYNC);
+        int s2 = param_geti(P_LFO2_RETRIG) ? 0 : param_geti(P_LFO2_SYNC);
         lfo_align(&e->synth.lfo[0], s1, e->host_beats);
         lfo_align(&e->synth.lfo[1], s2, e->host_beats);
         lfo_align(&e->direct.lfo[0], s1, e->host_beats);
@@ -656,7 +658,7 @@ static void engine_process_inner(Engine *e, const float *in, int in_channels, fl
             e->synth.input_level = atomic_load_explicit(&e->guitar.level, memory_order_relaxed);
         }
         if (arp_on) arp_process(&e->arp, sink_to_synth, e, n, e->sr, bpm);
-        synth_render(&e->synth, e->mono, n);
+        synth_render_stereo(&e->synth, e->mono, e->mono_r, n);
         if (gtr && e->direct_on == 1 && !arp_on && done < 4096) {
             int m = done + n <= 4096 ? n : 4096 - done;
             /* a nota que o detector de notas confirmou (o mesmo do modo
@@ -665,17 +667,20 @@ static void engine_process_inner(Engine *e, const float *in, int in_channels, fl
             const NoteTracker *tk = &e->guitar.tracker;
             int active = tk->current >= 0;
             float hint = active && !tk->attack_pending && e->guitar.held_hz > 0.0f ? e->guitar.held_hz : 0.0f;
-            direct_process(&e->direct, &e->synth.patch, e->gtr_in + done, e->mono, m,
+            direct_process(&e->direct, &e->synth.patch, e->gtr_in + done, e->mono, e->mono_r, m,
                            atomic_load_explicit(&e->guitar.pick_count, memory_order_relaxed), hint, active);
         }
         if (recording && gtr) /* esquerda: o que entrou da guitarra, cru; direita: o synth */
             for (int i = 0; i < n && done + i < 4096; i++) {
                 fring_push(&e->rec_gtr_ring, e->gtr_in[done + i]);
-                fring_push(&e->rec_gtr_ring, e->mono[i] * synth_gain);
+                fring_push(&e->rec_gtr_ring, 0.5f * (e->mono[i] + e->mono_r[i]) * synth_gain);
             }
         /* o synth passa pelos efeitos dele; a guitarra, pelos dela, e as
            duas se juntam antes do looper */
-        for (int i = 0; i < n; i++) e->l[i] = e->r[i] = e->mono[i] * synth_gain;
+        for (int i = 0; i < n; i++) {
+            e->l[i] = e->mono[i] * synth_gain;
+            e->r[i] = e->mono_r[i] * synth_gain;
+        }
         fx_process(&e->fx, e->l, e->r, n, bpm);
         if (gtr && gtr_gain > 0.0f && done < 4096) {
             int m = done + n <= 4096 ? n : 4096 - done;

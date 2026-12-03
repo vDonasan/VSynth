@@ -55,12 +55,18 @@ typedef struct { float ph, sh; unsigned rnd; } Lfo;
 float lfo_step(Lfo *l, LfoShape shape, float rate, float sr);
 /* Hz do LFO: livre (rate) ou no tempo do BPM (sync = índice de P_LFO_SYNC) */
 float lfo_rate_hz(float rate, int sync, float bpm);
+/* volta ao começo da onda (LFO que reinicia a cada nota) */
+void  lfo_restart(Lfo *l);
 /* LFO no tempo: põe a fase de acordo com a posição da música (em tempos) */
 void  lfo_align(Lfo *l, int sync, double beats);
 
 #define UNI_MAX 7
 /* posição de cada cópia do uníssono, -1..1 (a 0 é a central) */
 float synth_unison_pos(int k, int n);
+/* ganhos esquerda/direita de cada cópia (lugar no estéreo = posição ×
+   largura, potência constante); largura 0: as duas = 1 (mono). Devolve se
+   há estéreo de fato (mais de uma cópia e largura > 0). */
+int   synth_unison_pan(int n, float width, float *gl, float *gr);
 
 typedef enum { ENV_IDLE, ENV_ATTACK, ENV_DECAY, ENV_SUSTAIN, ENV_RELEASE } EnvStage;
 typedef struct { EnvStage stage; float level; } Adsr;
@@ -78,6 +84,8 @@ typedef struct {
     LfoShape   lfo2_shape;
     int        uni_voices;    /* 1 = sem uníssono */
     float      uni_cents;     /* desvio máximo das cópias */
+    float      uni_width;     /* 0..1: abertura no estéreo */
+    int        lfo_retrig, lfo2_retrig; /* recomeça a onda a cada nota */
     float      glide;         /* s – portamento das notas vindas da guitarra */
     float      volume;        /* 0..1 */
     float      mod_wheel;     /* 0..1 */
@@ -93,6 +101,7 @@ typedef struct {
     float    phase1, phase2;
     float    uph1[UNI_MAX], uph2[UNI_MAX]; /* cópias do uníssono */
     float    ic1eq, ic2eq;    /* estado do filtro */
+    float    ic1r, ic2r;      /* o mesmo, canal direito (uníssono estéreo) */
     Adsr     amp_env, filt_env;
     unsigned age;
     int      sustained;       /* soltou a tecla com o pedal pressionado */
@@ -119,7 +128,8 @@ typedef struct {
 void        synth_init(Synth *s, float sample_rate);
 void        synth_load_params(Synth *s); /* copia a tabela de parâmetros para o patch */
 void        synth_handle_event(Synth *s, const Event *e);
-void        synth_render(Synth *s, float *out, int frames); /* mono */
+void        synth_render(Synth *s, float *out, int frames); /* mono (uníssono no meio) */
+void        synth_render_stereo(Synth *s, float *l, float *r, int frames);
 int         synth_active_voices(const Synth *s);
 /* Ataque imediato da guitarra: começa a nota abafada, numa altura
    provisória, assim que a palhetada é detectada. O NOTE_ON seguinte

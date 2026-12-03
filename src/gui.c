@@ -1250,16 +1250,19 @@ static void tab_sound(Gui *g)
     wave_row(c[0].x + 14, c[0].y + 38, "OSC 1", P_OSC1_WAVE);
     wave_row(c[0].x + 14, c[0].y + 76, "OSC 2", P_OSC2_WAVE);
     {
-        const int ids[4] = {P_OSC_MIX, P_DETUNE, P_UNI_VOICES, P_UNI_SPREAD};
-        const char *lb[4] = {"Mistura", "Desafinar", "Uníssono", "Espalhar"};
-        const char *tip[4] = {"Quanto do OSC 2 entra no som (0% = só OSC 1).",
+        const int ids[5] = {P_OSC_MIX, P_DETUNE, P_UNI_VOICES, P_UNI_SPREAD, P_UNI_WIDTH};
+        const char *lb[5] = {"Mistura", "Desafinar", "Uníssono", "Espalhar", "Largura"};
+        const char *tip[5] = {"Quanto do OSC 2 entra no som (0% = só OSC 1).",
                               "Desafina o OSC 2 em semitons: um pouco engrossa o som; +12 = uma oitava acima.",
-                              param_help(P_UNI_VOICES), param_help(P_UNI_SPREAD)};
-        for (int i = 0; i < 4; i++) {
-            float kx = c[0].x + 14 + (cw - 28) * (i + 0.5f) / 4;
-            if (ids[i] == P_DETUNE) ui_knob_bipolar(kx, c[0].y + 152, 40, ids[i], C_AMBER, lb[i]);
-            else ui_knob(kx, c[0].y + 152, 40, ids[i], C_AMBER, lb[i]);
-            ui_tooltip((Rectangle){kx - 30, c[0].y + 126, 60, 74}, tip[i]);
+                              param_help(P_UNI_VOICES), param_help(P_UNI_SPREAD), param_help(P_UNI_WIDTH)};
+        int uni = param_geti(P_UNI_VOICES) > 1;
+        for (int i = 0; i < 5; i++) {
+            float kx = c[0].x + 10 + (cw - 20) * (i + 0.5f) / 5;
+            /* Espalhar e Largura só valem com cópias: apagados sem uníssono */
+            Color col = (i >= 3 && !uni) ? C_TEXT3 : C_AMBER;
+            if (ids[i] == P_DETUNE) ui_knob_bipolar(kx, c[0].y + 152, 36, ids[i], col, lb[i]);
+            else ui_knob(kx, c[0].y + 152, 36, ids[i], col, lb[i]);
+            ui_tooltip((Rectangle){kx - 28, c[0].y + 128, 56, 72}, tip[i]);
         }
     }
 
@@ -1290,12 +1293,22 @@ static void tab_sound(Gui *g)
     shv = param_geti(p_shape);
     syv = param_geti(p_sync);
     bool synced = syv > 0;
-    ui_knob(c[2].x + cw * (lv ? 0.5f : 0.3f), c[2].y + 172, 40, p_rate, synced ? C_TEXT3 : C_AMBER, synced ? "(no tempo)" : "Velocidade");
-    ui_tooltip((Rectangle){c[2].x + cw * (lv ? 0.5f : 0.3f) - 30, c[2].y + 146, 60, 70},
+    const int p_retrig = lv ? P_LFO2_RETRIG : P_LFO_RETRIG;
+    float kx_rate = c[2].x + cw * (lv ? 0.3f : 0.2f);
+    ui_knob(kx_rate, c[2].y + 172, 40, p_rate, synced ? C_TEXT3 : C_AMBER, synced ? "(no tempo)" : "Velocidade");
+    ui_tooltip((Rectangle){kx_rate - 30, c[2].y + 146, 60, 70},
                synced ? "Com o Tempo escolhido, a velocidade segue o BPM. Escolha Livre para usar este botão." : param_help(p_rate));
     if (!lv) {
-        ui_knob(c[2].x + cw * 0.7f, c[2].y + 172, 40, P_MODWHEEL, C_AMBER, "Roda mod.");
-        ui_tooltip((Rectangle){c[2].x + cw * 0.7f - 30, c[2].y + 146, 60, 70}, "Quantidade de vibrato (igual à roda de modulação de um teclado MIDI).");
+        ui_knob(c[2].x + cw * 0.5f, c[2].y + 172, 40, P_MODWHEEL, C_AMBER, "Roda mod.");
+        ui_tooltip((Rectangle){c[2].x + cw * 0.5f - 30, c[2].y + 146, 60, 70}, "Quantidade de vibrato (igual à roda de modulação de um teclado MIDI).");
+    }
+    {
+        /* reinicia a cada nota */
+        float sx = c[2].x + cw * (lv ? 0.7f : 0.8f);
+        Rectangle sw = {sx - 22, c[2].y + 156, 44, 24};
+        ui_param_switch(sw, p_retrig, C_AMBER);
+        ui_text_center("Reinicia", (Rectangle){sx - 34, c[2].y + 184, 68, 16}, 11, UI_REGULAR, C_TEXT2);
+        ui_tooltip((Rectangle){sx - 34, c[2].y + 150, 68, 52}, param_help(p_retrig));
     }
     ui_tooltip(dsh, param_help(p_shape));
     ui_tooltip(dsy, param_help(p_sync));
