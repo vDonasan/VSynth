@@ -98,13 +98,16 @@ typedef struct {
     /* por nome de nota (0..11) */
     float         chord_pre[12];      /* força logo antes da palhetada */
     float         chord_last[12];     /* na última análise */
-    unsigned char chord_streak[12], chord_miss[12];
+    unsigned char chord_streak[12];   /* últimas 4 leituras, um bit cada */
+    unsigned char chord_miss[12];
+    unsigned char chord_retrig[12];   /* já atacou nesta palhetada */
     int           chord_low[12];      /* oitava mais grave vista (a que toca) */
     int           chord_on[12];       /* nota MIDI ligada, ou -1 */
     int           chord_n_on;
     float         chord_db;           /* nível na última análise */
     int           chord_takeover;     /* acorde tocando: notas do detector monofônico de fora */
     int           audio_note;         /* nota SRC_AUDIO ligada (para soltar ao assumir) */
+    int           trk_pick_note;      /* nota que o detector confirmou depois da última palhetada */
     int           last_vel;
 } Guitar;
 

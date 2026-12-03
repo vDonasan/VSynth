@@ -261,12 +261,15 @@ static void chord_all_off(Guitar *g)
     g->chord_n_on = 0;
 }
 
-/* fim do acorde com uma nota ainda soando: devolve a nota ao detector */
+/* Fim do acorde: devolve a vez ao detector de uma nota. Durante o acorde
+   as leituras dele costumam estar erradas (ele não sabe ler acorde), então
+   só toca a nota dele se ela foi confirmada depois da última palhetada;
+   senão espera a próxima nota que ele confirmar. */
 static void chord_release(Guitar *g)
 {
     chord_all_off(g);
     g->chord_takeover = 0;
-    if (g->tracker.current >= 0) {
+    if (g->tracker.current >= 0 && g->trk_pick_note == g->tracker.current) {
         float v = g->held_hz > 0 ? hz_to_midi(g->held_hz) : (float)g->tracker.current;
         Event e = {EV_NOTE_ON, SRC_AUDIO, (uint8_t)g->tracker.current, (uint8_t)(g->last_vel > 0 ? g->last_vel : 90), v};
         evq_push(g->q, e);
@@ -290,6 +293,7 @@ static void chord_step(Guitar *g, int pick, float db)
     if (pick) {
         memcpy(g->chord_pre, g->chord_last, sizeof g->chord_pre);
         memset(g->chord_streak, 0, sizeof g->chord_streak);
+        memset(g->chord_retrig, 0, sizeof g->chord_retrig);
         g->chord_since = 0;
     } else if (g->chord_since < 1 << 28) g->chord_since += PITCH_HOP;
     if (++g->chord_tick < CHORD_EVERY) return;
@@ -321,24 +325,32 @@ static void chord_step(Guitar *g, int pick, float db)
             if (now[pc] >= 0.5f * st[0] && now[pc] > 2.5f * g->chord_last[pc] && g->chord_on[pc] < 0) {
                 memcpy(g->chord_pre, g->chord_last, sizeof g->chord_pre);
                 memset(g->chord_streak, 0, sizeof g->chord_streak);
+                memset(g->chord_retrig, 0, sizeof g->chord_retrig);
                 g->chord_since = (int)(CHORD_FROM_MS / 1000.0f * g->sr);
+                g->trk_pick_note = -1;
                 break;
             }
     memcpy(g->chord_last, now, sizeof now);
 
     float since_ms = g->chord_since * 1000.0f / g->sr;
+    int in_window = since_ms >= CHORD_FROM_MS && since_ms <= CHORD_TO_MS;
     int seen[12] = {0}, stable = 0;
     for (int pc = 0; pc < 12; pc++) {
-        if (now[pc] <= 0.0f) continue;
-        /* nota nova: logo depois da palhetada, com a corda bem acima do gate */
-        int fresh = since_ms >= CHORD_FROM_MS && since_ms <= CHORD_TO_MS && db > g->tracker.on_db + 3.0f &&
-                    (g->chord_pre[pc] <= 0.0f || now[pc] > CHORD_REGROW * g->chord_pre[pc]);
-        if (g->chord_on[pc] < 0 && !fresh) continue;
+        /* streak: as últimas leituras, um bit cada (1 = estava lá). Firme =
+           3 das últimas 4: uma leitura falhada no meio não atrasa a nota */
+        int hit = 0;
+        if (now[pc] > 0.0f) {
+            /* nota nova: logo depois da palhetada, com a corda bem acima do gate */
+            int fresh = in_window && db > g->tracker.on_db + 3.0f &&
+                        (g->chord_pre[pc] <= 0.0f || now[pc] > CHORD_REGROW * g->chord_pre[pc]);
+            hit = g->chord_on[pc] >= 0 || fresh;
+        }
+        g->chord_streak[pc] = (unsigned char)(((g->chord_streak[pc] << 1) | hit) & 0x0f);
+        if (!hit) continue;
         seen[pc] = 1;
         g->chord_miss[pc] = 0;
-        if (g->chord_streak[pc] == 0 || low[pc] < g->chord_low[pc]) g->chord_low[pc] = low[pc];
-        if (g->chord_streak[pc] < 255) g->chord_streak[pc]++;
-        if (g->chord_streak[pc] >= 3 || g->chord_on[pc] >= 0) stable++;
+        if (__builtin_popcount(g->chord_streak[pc]) == 1 || low[pc] < g->chord_low[pc]) g->chord_low[pc] = low[pc];
+        if (__builtin_popcount(g->chord_streak[pc]) >= 3 || g->chord_on[pc] >= 0) stable++;
     }
 
     if (stable >= 2) {
@@ -347,17 +359,28 @@ static void chord_step(Guitar *g, int pick, float db)
             if (g->audio_note >= 0) {
                 Event off = {EV_NOTE_OFF, SRC_AUDIO, (uint8_t)g->audio_note, 0, 0};
                 evq_push(g->q, off);
-                g->audio_note = -1;
+                g->audio_note = g->trk_pick_note = -1;
+    memset(g->chord_retrig, 0, sizeof g->chord_retrig);
             }
         }
         int vel = (int)lroundf(40.0f + (db - g->tracker.on_db) * 3.0f);
         vel = vel < 20 ? 20 : (vel > 127 ? 127 : vel);
-        for (int pc = 0; pc < 12; pc++)
-            if (seen[pc] && g->chord_on[pc] < 0 && g->chord_streak[pc] >= 3 && g->chord_n_on < CHORD_MAX) {
+        for (int pc = 0; pc < 12; pc++) {
+            if (!seen[pc]) continue;
+            if (g->chord_on[pc] < 0 && __builtin_popcount(g->chord_streak[pc]) >= 3 && g->chord_n_on < CHORD_MAX) {
                 g->chord_on[pc] = g->chord_low[pc];
                 g->chord_n_on++;
+                g->chord_retrig[pc] = 1;
+                chord_push(g, EV_NOTE_ON, g->chord_on[pc], vel);
+            } else if (g->chord_on[pc] >= 0 && in_window && !g->chord_retrig[pc] &&
+                       (g->chord_pre[pc] <= 0.0f || now[pc] > CHORD_REGROW * g->chord_pre[pc])) {
+                /* batida de novo (mesmo acorde, ou nota em comum com o
+                   anterior): a corda ficou bem mais forte, ataca de novo */
+                g->chord_retrig[pc] = 1;
+                chord_push(g, EV_NOTE_OFF, g->chord_on[pc], 0);
                 chord_push(g, EV_NOTE_ON, g->chord_on[pc], vel);
             }
+        }
     } else if (g->chord_takeover && stable <= 1 && since_ms >= CHORD_BACK_MS && since_ms <= CHORD_TO_MS + 20.0f) {
         /* depois da palhetada sobrou uma nota só: volta ao normal */
         chord_release(g);
@@ -365,8 +388,9 @@ static void chord_step(Guitar *g, int pick, float db)
     }
     for (int pc = 0; pc < 12; pc++) {
         if (seen[pc]) continue;
-        g->chord_streak[pc] = 0;
-        if (g->chord_on[pc] >= 0 && ++g->chord_miss[pc] >= 5) {
+        /* logo depois da palhetada a janela mistura o som velho com o estalo:
+           as leituras falham, e isso não quer dizer que a nota parou */
+        if (g->chord_on[pc] >= 0 && since_ms >= CHORD_FROM_MS && ++g->chord_miss[pc] >= 5) {
             chord_push(g, EV_NOTE_OFF, g->chord_on[pc], 0);
             g->chord_on[pc] = -1;
             g->chord_miss[pc] = 0;
@@ -466,7 +490,7 @@ void guitar_process_hop(Guitar *g, const float *hop)
        ela mesma atrasada, e o começo é a parte mais antiga: cada janela só
        vale quando estiver (quase) toda com som novo. */
     int from_silence = g->tracker.current < 0 && db > g->tracker.on_db && g->prev_db <= g->tracker.on_db;
-    if (g->tracker.pick || from_silence) g->fresh = 0;
+    if (g->tracker.pick || from_silence) { g->fresh = 0; g->trk_pick_note = -1; }
     else if (g->fresh < 1 << 20) g->fresh += PITCH_HOP;
     g->prev_db = db;
     const int ok_short = g->fresh >= PITCH_SHORT_WINDOW * 19 / 20, ok_mid = g->fresh >= PITCH_MID_WINDOW * 19 / 20,
@@ -577,6 +601,7 @@ void guitar_process_hop(Guitar *g, const float *hop)
             else if (ev[i].type == EV_NOTE_OFF && ev[i].note == g->audio_note) g->audio_note = -1;
         }
         if (ev[i].type == EV_NOTE_ON) {
+            g->trk_pick_note = ev[i].note; /* confirmada depois da palhetada */
             g->last_vel = ev[i].velocity;
             /* a nota anterior continua soando (corda deixada soar): entra na
                lista para ser cancelada; a nova sai dela */

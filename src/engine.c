@@ -57,6 +57,7 @@ int engine_init(Engine *e, float sr)
     memset(e, 0, sizeof *e);
     e->sr = sr;
     e->host_beats = -1.0;
+    for (int i = 0; i < 128; i++) e->chord_map[i] = -1;
     evq_init(&e->q_ui);
     evq_init(&e->q_midi);
     evq_init(&e->q_gtr);
@@ -424,8 +425,17 @@ static void route(Engine *e, Event ev, int arp_on)
         if (ev.type == EV_NOTE_ON) { e->gtr_last_note = ev.value; e->gtr_pending = 0; }
         if (param_geti(P_MOUT_SRC) == 1 || (direct && param_geti(P_MOUT_SRC) != 0)) midi_out_emit(e, &ev);
     }
-    if (ev.source == SRC_CHORD) { /* notas de cima do acorde: seguem a oitava da guitarra */
-        int n = ev.note + 12 * param_geti(P_GTR_OCTAVE);
+    if (ev.source == SRC_CHORD) { /* notas do acorde: seguem a oitava da guitarra */
+        /* o note-off vai para a mesma nota que o note-on tocou, mesmo que a
+           Oitava tenha mudado no meio (senão a nota ficava presa) */
+        int n;
+        if (ev.type == EV_NOTE_ON) {
+            n = ev.note + 12 * param_geti(P_GTR_OCTAVE);
+            e->chord_map[ev.note] = (n < 0 || n > 127) ? -1 : n;
+        } else if (ev.type == EV_NOTE_OFF) {
+            n = e->chord_map[ev.note];
+            e->chord_map[ev.note] = -1;
+        } else n = ev.note + 12 * param_geti(P_GTR_OCTAVE);
         if (n < 0 || n > 127) return;
         ev.note = (uint8_t)n;
         ev.value = (float)n;
@@ -438,6 +448,7 @@ static void route(Engine *e, Event ev, int arp_on)
 
     if (ev.type == EV_ALL_OFF) {
         for (int i = 0; i < 2 * 128 * 2; i++) (&e->harm_map[0][0][0])[i] = -1;
+        for (int i = 0; i < 128; i++) e->chord_map[i] = -1;
         e->harm_audio[0] = e->harm_audio[1] = -1;
         deliver(e, ev, arp_on);
         return;

@@ -1616,7 +1616,54 @@ static void test_chords(void)
     printf("  notas soltas deixadas soar: %d notas, %d de acorde, iguais ao modo Notas: %s %s\n", n1, nch, same ? "sim" : "não",
            nch == 0 && same ? "ok" : "ERRO");
     CHECK(nch == 0 && same, "notas soltas viraram acorde");
+
+    /* o mesmo acorde batido 3 vezes e outro 2 vezes: cada batida ataca as
+       notas de novo, e nenhuma nota de fora do acorde toca no meio */
+    static const float rep_ch[5][3] = {{48, 52, 55}, {48, 52, 55}, {48, 52, 55}, {43, 47, 50}, {43, 47, 50}};
+    memset(x, 0, (len + SR) * sizeof(float));
+    for (int k = 0; k < 5; k++)
+        for (int j = 0; j < 3; j++) chord_string(x + k * SR + j * 576, SR - j * 576 - 2400, rep_ch[k][j], 0.25f, 40 + k * 7 + j);
+    params_init();
+    param_set(P_GTR_CHORDS, 1);
+    Guitar g; EventQueue q; evq_init(&q);
+    guitar_init(&g, SR, &q); guitar_reset(&g);
+    int attacks[5] = {0}, wrong = 0;
+    for (int i = 0; i + PITCH_HOP <= SR * 5; i += PITCH_HOP) {
+        guitar_process_hop(&g, x + i);
+        Event e;
+        while (evq_pop(&q, &e)) {
+            if (e.type != EV_NOTE_ON) continue;
+            int k = i / SR, in = 0;
+            for (int j = 0; j < 3; j++) in |= (int)rep_ch[k][j] % 12 == e.note % 12;
+            if (!in && (i % SR) > SR / 5) wrong++; /* fora do ataque */
+            if (e.source == SRC_CHORD) attacks[k]++;
+        }
+    }
+    guitar_free(&g);
+    int ok = wrong == 0;
+    for (int k = 0; k < 5; k++) ok &= attacks[k] >= (k == 0 || k == 3 ? 2 : 3);
+    printf("  batidas repetidas, ataques de acorde por batida: %d %d %d | %d %d, notas de fora: %d %s\n",
+           attacks[0], attacks[1], attacks[2], attacks[3], attacks[4], wrong, ok ? "ok" : "ERRO");
+    CHECK(ok, "batida repetida não atacou de novo, ou nota errada no meio do acorde");
     free(x);
+
+    /* trocar a Oitava com o acorde soando não pode deixar nota presa */
+    params_init();
+    param_set(P_RELEASE, 0.05f);
+    static Engine en;
+    engine_init(&en, SR);
+    static float out[2 * 256];
+    Event on = {EV_NOTE_ON, SRC_CHORD, 52, 100, 52.0f}, off = {EV_NOTE_OFF, SRC_CHORD, 52, 0, 52.0f};
+    evq_push(&en.q_gtr, on);
+    engine_process(&en, NULL, 0, out, 256);
+    int during = synth_active_voices(&en.synth);
+    param_set(P_GTR_OCTAVE, 1);
+    evq_push(&en.q_gtr, off);
+    for (int k = 0; k < SR / 2 / 256; k++) engine_process(&en, NULL, 0, out, 256);
+    int after = synth_active_voices(&en.synth);
+    printf("  Oitava trocada com o acorde soando: vozes %d -> %d %s\n", during, after, during == 1 && after == 0 ? "ok" : "ERRO");
+    CHECK(during == 1 && after == 0, "nota de acorde presa ao trocar a oitava");
+    engine_free(&en);
 }
 
 /* Nota que chega de meio tom abaixo (slide curto, palhetada forte): o

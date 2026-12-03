@@ -133,6 +133,7 @@ typedef struct {
     /* plugin: posição da DAW em tempos no começo do bloco (os LFOs no tempo
        do BPM ficam presos à grade da música); < 0 = parada/desconhecida */
     double host_beats;
+    int    chord_map[128]; /* nota de acorde -> nota que tocou (com a oitava da hora) */
 } Engine;
 
 typedef enum { LAT_IDLE, LAT_NOISE, LAT_CLICK, LAT_LISTEN, LAT_DONE, LAT_FAIL } LatState;
