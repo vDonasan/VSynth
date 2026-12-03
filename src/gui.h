@@ -8,6 +8,7 @@ typedef struct {
     int         start_tab;         /* aba inicial */
     int         start_preset;      /* preset de fábrica a aplicar (-1 = nenhum) */
     int         start_mode;        /* entrada inicial (-1 = a das configurações) */
+    int         open_audio;        /* abre a configuração de áudio (capturas) */
     int         no_settings;       /* não lê nem grava configuracoes.ini (testes) */
     const char *screenshot;        /* salva uma captura da tela (testes) */
     int         screenshot_frame;

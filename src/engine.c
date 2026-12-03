@@ -49,6 +49,7 @@ struct EngineAudio {
     int          bridge_cap;  /* quadros que cabem em bridge_in */
 };
 
+#define LIM_THRESH 0.891f /* -1 dBFS */
 #define TWO_PI_F 6.28318530717959f
 
 int engine_init(Engine *e, float sr)
@@ -93,6 +94,9 @@ int engine_init(Engine *e, float sr)
     if (!e->audio) return -1;
     atomic_init(&e->scope_pos, 0);
     atomic_init(&e->peak, 0.0f);
+    e->lim_gain = 1.0f;
+    e->lim_rel = 1.0f - expf(-1.0f / (0.12f * sr));
+    engine_diag_reset(e);
     atomic_init(&e->beat, 0);
     atomic_init(&e->rec_on, false);
     atomic_init(&e->lat_state, LAT_IDLE);
@@ -126,6 +130,76 @@ void engine_latency_start(Engine *e)
 }
 
 /* Roda no fim de cada bloco do callback */
+
+/* relógio monotônico (s), para o diagnóstico */
+#ifdef _WIN32
+#include <windows.h>
+static double mono_now(void)
+{
+    static LARGE_INTEGER f;
+    LARGE_INTEGER c;
+    if (!f.QuadPart) QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&c);
+    return (double)c.QuadPart / (double)f.QuadPart;
+}
+#else
+#include <time.h>
+static double mono_now(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec + t.tv_nsec * 1e-9;
+}
+#endif
+
+void engine_diag_reset(Engine *e)
+{
+    EngineDiag *d = &e->diag;
+    atomic_store(&d->cpu_avg, 0.0f);
+    atomic_store(&d->cpu_peak, 0.0f);
+    atomic_store(&d->overloads, 0);
+    atomic_store(&d->dropouts, 0);
+    atomic_store(&d->in_clips, 0);
+    atomic_store(&d->limited, 0);
+    atomic_fetch_add(&d->resets, 1);
+    d->t0 = 0;
+    d->bridge_base = 0;
+    d->bridge_base = engine_bridge_faults(e);
+}
+
+/* Chamada de áudio do app. O sistema entrega em rajadas (várias chamadas
+   seguidas e uma pausa maior, conforme o período interno do aparelho), então
+   uma pausa sozinha não quer dizer nada. O que denuncia um picote: o áudio
+   entregue fica para trás do relógio de vez. Compara o relógio com o total
+   entregue; o menor atraso de cada meio segundo só sobe num picote (a
+   diferença de relógio entre aparelho e computador é de centésimos de ms). */
+static void diag_callback(Engine *e, int frames)
+{
+    EngineDiag *d = &e->diag;
+    if (!d->gaps_on) return;
+    double t = mono_now();
+    if (d->warm_until > 0) {
+        if (t < d->warm_until) return;
+        d->warm_until = 0;
+        engine_diag_reset(e); /* começa a contar com o áudio já estável */
+    }
+    if (d->t0 == 0) {
+        d->t0 = d->win_start = t;
+        d->frames_total = 0;
+        d->win_min = 1e9;
+        d->prev_min = -1;
+    }
+    double lag = (t - d->t0) - d->frames_total / e->sr;
+    if (lag < d->win_min) d->win_min = lag;
+    if (t - d->win_start >= 0.5) {
+        if (d->prev_min >= -0.5 && d->win_min - d->prev_min > 0.003) atomic_fetch_add_explicit(&d->dropouts, 1, memory_order_relaxed);
+        d->prev_min = d->win_min;
+        d->win_min = 1e9;
+        d->win_start = t;
+    }
+    d->frames_total += frames;
+}
+
 static void latency_step(Engine *e, const float *in, int ch, float *out, int frames)
 {
     int st = atomic_load_explicit(&e->lat_state, memory_order_relaxed);
@@ -438,7 +512,29 @@ static void metronome(Engine *e, float *l, float *r, int n, float bpm, float mas
     }
 }
 
+static void engine_process_inner(Engine *e, const float *in, int in_channels, float *out, int frames);
+
 void engine_process(Engine *e, const float *in, int in_channels, float *out, int frames)
+{
+    double t0 = mono_now();
+    engine_process_inner(e, in, in_channels, out, frames);
+    /* quanto do tempo do bloco foi gasto processando */
+    EngineDiag *d = &e->diag;
+    if (d->warm_until > 0) return; /* o áudio ainda está se acomodando */
+    float load = (float)((mono_now() - t0) / (frames / (double)e->sr));
+    float avg = atomic_load_explicit(&d->cpu_avg, memory_order_relaxed);
+    atomic_store_explicit(&d->cpu_avg, avg + (load - avg) * 0.02f, memory_order_relaxed);
+    if (load > atomic_load_explicit(&d->cpu_peak, memory_order_relaxed)) atomic_store_explicit(&d->cpu_peak, load, memory_order_relaxed);
+    if (load > 0.9f) atomic_fetch_add_explicit(&d->overloads, 1, memory_order_relaxed);
+    if (in && param_geti(P_INPUT_MODE) == 2) { /* entrada saturada: a distorção já vem da interface */
+        int ch = in_channels > 0 ? in_channels : 1, chan = atomic_load_explicit(&e->cap_channel, memory_order_relaxed);
+        if (chan < 0 || chan >= ch) chan = 0;
+        for (int i = 0; i < frames; i++)
+            if (fabsf(in[i * ch + chan]) >= 0.98f) { atomic_fetch_add_explicit(&d->in_clips, 1, memory_order_relaxed); break; }
+    }
+}
+
+static void engine_process_inner(Engine *e, const float *in, int in_channels, float *out, int frames)
 {
     engine_disable_denormals(); /* vale para esta thread; é barato repetir */
     const int   mode   = param_geti(P_INPUT_MODE);
@@ -551,6 +647,21 @@ void engine_process(Engine *e, const float *in, int in_channels, float *out, int
         looper_process(&e->looper, e->l, e->r, n, loop_vol);
         for (int i = 0; i < n; i++) {
             float l = e->l[i] * master, r = e->r[i] * master;
+            /* limitador: nada passa de -1 dBFS (as somas de reverb, delay e
+               arpejo batiam no teto e distorciam); abaixo disso, intocado.
+               Reduz na hora e solta devagar (~120 ms). */
+            float pk = fmaxf(fabsf(l), fabsf(r));
+            if (pk > LIM_THRESH) {
+                float want = LIM_THRESH / pk;
+                if (want < e->lim_gain) e->lim_gain = want;
+            }
+            if (e->lim_gain < 1.0f) {
+                l *= e->lim_gain;
+                r *= e->lim_gain;
+                atomic_fetch_add_explicit(&e->diag.limited, 1, memory_order_relaxed);
+                e->lim_gain += (1.0f - e->lim_gain) * e->lim_rel;
+                if (e->lim_gain > 0.9999f) e->lim_gain = 1.0f;
+            }
             if (recording) { fring_push(&e->rec_ring, l); fring_push(&e->rec_ring, r); }
             e->l[i] = l;
             e->r[i] = r;
@@ -587,6 +698,7 @@ void engine_process(Engine *e, const float *in, int in_channels, float *out, int
 #ifdef HAVE_ASIO
 static void asio_process(void *user, const float *in, int in_channels, float *out, int frames)
 {
+    diag_callback(user, frames);
     engine_process(user, in, in_channels, out, frames);
 }
 int engine_has_asio(void) { return 1; }
@@ -599,6 +711,7 @@ void engine_asio_panel(Engine *e) { (void)e; }
 static void data_callback(ma_device *d, void *out, const void *in, ma_uint32 frames)
 {
     Engine *e = d->pUserData;
+    diag_callback(e, (int)frames);
     engine_process(e, in, (int)d->capture.channels, out, (int)frames);
 }
 
@@ -616,6 +729,7 @@ static void split_playback_callback(ma_device *d, void *out, const void *in, ma_
     (void)in;
     Engine *e = d->pUserData;
     EngineAudio *a = e->audio;
+    diag_callback(e, (int)frames);
     int ch = a->drift.ch, done = 0;
     float *o = out;
     while (done < (int)frames) {
@@ -763,6 +877,8 @@ int engine_open(Engine *e, int play, int cap, int cap_channel)
 {
     EngineAudio *a = e->audio;
     engine_close(e);
+    e->diag.gaps_on = 1;    /* o app abre o aparelho: dá para ver atrasos de chamada */
+    e->diag.warm_until = mono_now() + 1.5; /* zera quando o áudio estabilizar */
     if (!a->ctx_ok && engine_refresh_devices(e) < 0) return -1;
     e->asio_error[0] = 0;
 #ifdef HAVE_ASIO
@@ -831,8 +947,17 @@ int engine_open(Engine *e, int play, int cap, int cap_channel)
     return 0;
 }
 
+unsigned engine_bridge_faults(const Engine *e)
+{
+    const EngineAudio *a = e->audio;
+    if (!a || !a->split) return 0;
+    unsigned n = a->drift.underruns + a->drift.overruns;
+    return n >= e->diag.bridge_base ? n - e->diag.bridge_base : n;
+}
+
 void engine_close(Engine *e)
 {
+    e->diag.gaps_on = 0;
 #ifdef HAVE_ASIO
     if (e->asio_open) {
         asio_close();

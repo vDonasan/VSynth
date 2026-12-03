@@ -86,6 +86,10 @@ typedef struct Gui {
 
     /* janela de áudio */
     bool audio_open;
+    /* diagnóstico: quando foi zerado e o que já foi avisado na barra */
+    unsigned diag_resets;
+    double   diag_since, diag_warned_at;
+    unsigned diag_seen_drop, diag_seen_clip, diag_seen_over, diag_seen_bridge;
 
     /* MIDI learn */
     int  learn_seen;
@@ -1836,7 +1840,7 @@ static void tab_midi_out(Gui *g)
 /* ------------------------------------------------------------------ */
 static Rectangle save_rect(void) { return (Rectangle){430, 54, 380, 214}; }
 static Rectangle browser_rect(void) { return (Rectangle){212, 54, 760, 512}; }
-static Rectangle audio_rect(void) { return (Rectangle){UI_W / 2 - 280, 96, 560, 520}; }
+static Rectangle audio_rect(void) { return (Rectangle){UI_W / 2 - 280, 76, 560, 640}; }
 
 static int cmp_float(const void *a, const void *b) { float x = *(const float *)a, y = *(const float *)b; return (x > y) - (x < y); }
 
@@ -2043,6 +2047,100 @@ static void draw_preset_browser(Gui *g)
     if (!g->browser_open) ui_focus(0);
 }
 
+/* ---------- diagnóstico ---------- */
+/* O que pode estar fazendo o som estalar ou distorcer, e o que fazer. */
+typedef struct {
+    float    cpu_avg, cpu_peak, limited_s;
+    unsigned overloads, dropouts, in_clips, bridge;
+} DiagSnap;
+
+static DiagSnap diag_snap(Gui *g)
+{
+    EngineDiag *d = &g->e->diag;
+    DiagSnap s;
+    s.cpu_avg = atomic_load(&d->cpu_avg);
+    s.cpu_peak = atomic_load(&d->cpu_peak);
+    s.overloads = atomic_load(&d->overloads);
+    s.dropouts = atomic_load(&d->dropouts);
+    s.in_clips = atomic_load(&d->in_clips);
+    s.limited_s = atomic_load(&d->limited) / (g->e->sr > 0 ? g->e->sr : 48000.0f);
+    s.bridge = engine_bridge_faults(g->e);
+    unsigned rs = atomic_load(&d->resets);
+    if (rs != g->diag_resets) { g->diag_resets = rs; g->diag_since = GetTime(); }
+    return s;
+}
+
+/* a causa mais provável, em português claro (NULL = tudo certo) */
+static const char *diag_verdict(const DiagSnap *s, Color *col)
+{
+    *col = C_YELLOW;
+    if (s->in_clips) return "A guitarra chega saturada da interface: baixe o ganho (o botão de volume) na própria interface.";
+    if (s->dropouts || s->overloads) return "O som picotou: aumente o buffer ou feche programas pesados.";
+    if (s->bridge) return "A ponte entre aparelhos perdeu amostras: use a mesma interface para entrada e saída.";
+    if (s->limited_s > 2.0f) return "O som está alto demais e o limitador está segurando: baixe o Volume geral.";
+    *col = C_GREEN;
+    return NULL;
+}
+
+static void draw_diag(Gui *g, float x, float y, float w)
+{
+    DiagSnap s = diag_snap(g);
+    ui_text("Diagnóstico", x, y, 12.5f, UI_SEMIBOLD, C_TEXT);
+    Rectangle zb = {x + w - 96, y - 6, 96, 28};
+    ui_tooltip(zb, "Zera os números e começa a contar de novo.");
+    if (ui_button(zb, "Zerar", UI_BTN_NORMAL)) engine_diag_reset(g->e);
+    char t[200];
+    int mins = (int)((GetTime() - g->diag_since) / 60.0);
+    snprintf(t, sizeof t, tr("Contando há %d min. Se o som estalar ou distorcer, olhe aqui."), mins);
+    ui_text(t, x, y + 20, 11.5f, UI_REGULAR, C_TEXT2);
+
+    struct { const char *label, *tip; char val[64]; bool bad; } rows[6];
+    snprintf(rows[0].val, 64, tr("%.0f%% (pico %.0f%%)"), s.cpu_avg * 100, s.cpu_peak * 100);
+    rows[0].label = "Processador"; rows[0].tip = "Quanto do tempo de cada bloco de áudio o programa gasta. Acima de 90% o som picota."; rows[0].bad = s.cpu_peak > 0.9f;
+    snprintf(rows[1].val, 64, "%u", s.overloads);
+    rows[1].label = "Blocos atrasados"; rows[1].tip = "Blocos que levaram mais de 90% do tempo disponível para processar."; rows[1].bad = s.overloads > 0;
+    snprintf(rows[2].val, 64, "%u", s.dropouts);
+    rows[2].label = "Picotes do sistema"; rows[2].tip = "Vezes em que o áudio ficou para trás do relógio: o som falhou (driver, outros programas, economia de energia)."; rows[2].bad = s.dropouts > 0;
+    if (g->e->bridge_ms > 0.0f) snprintf(rows[3].val, 64, "%u", s.bridge); else snprintf(rows[3].val, 64, "%s", tr("sem ponte"));
+    rows[3].label = "Falhas da ponte"; rows[3].tip = "Com entrada e saída em aparelhos diferentes: vezes em que faltou ou sobrou amostra."; rows[3].bad = s.bridge > 0;
+    snprintf(rows[4].val, 64, "%u", s.in_clips);
+    rows[4].label = "Guitarra saturada"; rows[4].tip = "Vezes em que a guitarra chegou no máximo da interface: a distorção já vem de lá."; rows[4].bad = s.in_clips > 0;
+    snprintf(rows[5].val, 64, tr("%.1f s"), s.limited_s);
+    rows[5].label = "Limitador"; rows[5].tip = "Tempo em que o limitador da saída segurou o volume (nada passa de -1 dB)."; rows[5].bad = s.limited_s > 2.0f;
+    float cw = (w - 16) / 2;
+    for (int i = 0; i < 6; i++) {
+        float rx = x + (i % 2) * (cw + 16), ry = y + 44 + (i / 2) * 24;
+        Rectangle rr = {rx, ry - 2, cw, 22};
+        ui_text(rows[i].label, rx, ry, 12, UI_REGULAR, C_TEXT2);
+        ui_text_right(rows[i].val, rx + cw, ry, 12, UI_SEMIBOLD, rows[i].bad ? C_YELLOW : C_TEXT);
+        ui_tooltip(rr, rows[i].tip);
+    }
+    Color vc;
+    const char *v = diag_verdict(&s, &vc);
+    ui_led(x + 5, y + 128, 4, true, vc);
+    ui_text(v ? v : "Tudo certo: nenhum problema desde que começou a contar.", x + 16, y + 120, 12, UI_SEMIBOLD, vc);
+}
+
+/* aviso na barra quando um problema acontece agora (no máximo a cada 10 s) */
+static void diag_live(Gui *g)
+{
+    DiagSnap s = diag_snap(g);
+    const char *msg = NULL;
+    if (s.in_clips > g->diag_seen_clip) msg = "A guitarra está chegando saturada: baixe o ganho na interface.";
+    else if (s.dropouts > g->diag_seen_drop || s.overloads > g->diag_seen_over)
+        msg = PLUGIN ? "O processamento atrasou: aumente o buffer na DAW." : "O som picotou: aumente o buffer (engrenagem, no topo).";
+    else if (s.bridge > g->diag_seen_bridge) msg = "A ponte entre aparelhos perdeu amostras (veja a engrenagem, no topo).";
+    if (s.in_clips < g->diag_seen_clip || s.dropouts < g->diag_seen_drop || s.overloads < g->diag_seen_over) msg = NULL; /* zerado */
+    g->diag_seen_clip = s.in_clips;
+    g->diag_seen_drop = s.dropouts;
+    g->diag_seen_over = s.overloads;
+    g->diag_seen_bridge = s.bridge;
+    if (msg && GetTime() - g->diag_warned_at > 10.0) {
+        set_status(g, msg);
+        g->diag_warned_at = GetTime();
+    }
+}
+
 static void draw_audio_dialog(Gui *g)
 {
     Rectangle r = audio_rect();
@@ -2136,7 +2234,10 @@ static void draw_audio_dialog(Gui *g)
     } else if (g->lat_ms < 0) {
         ui_text("Não ouvi o clique voltar. Confira o cabo e o volume.", x + 166, r.y + 404, 12, UI_REGULAR, C_RED);
     }
-    ui_text("Dica: a parte do driver é a que mais varia entre computadores.", x, r.y + 470, 12, UI_REGULAR, C_TEXT2);
+    ui_text("Dica: a parte do driver é a que mais varia entre computadores.", x, r.y + 446, 12, UI_REGULAR, C_TEXT2);
+
+    DrawRectangle((int)x, (int)r.y + 474, (int)w, 1, C_BORDER);
+    draw_diag(g, x, r.y + 492, w);
     if (ui_pressed_outside(r)) g->audio_open = false;
     if (IsKeyPressed(KEY_ESCAPE)) g->audio_open = false;
 }
@@ -2176,7 +2277,7 @@ static void draw_status_bar(Gui *g)
     }
     char t[200];
     if (PLUGIN) {
-        snprintf(t, sizeof t, "Plugin · %.0f Hz", g->e->sr);
+        snprintf(t, sizeof t, tr("Plugin · %.0f Hz · processador %.0f%%"), g->e->sr, atomic_load(&g->e->diag.cpu_avg) * 100.0f);
         ui_text(t, 16, y, 11.5f, UI_REGULAR, C_TEXT2);
         ui_text_right("Guitarra pelo canal esquerdo · MIDI da trilha toca junto", UI_W - 16, y, 11.5f, UI_REGULAR, C_TEXT2);
         return;
@@ -2198,6 +2299,7 @@ static void draw_status_bar(Gui *g)
    redesenho da janela que a DAW deu. */
 static void gui_frame(Gui *g)
 {
+    diag_live(g);
 #ifndef GUI_PLUGIN
     {
         int mode = param_geti(P_INPUT_MODE);
@@ -2315,6 +2417,7 @@ int gui_run(Engine *e, const GuiOptions *opt)
     }
     if (opt && opt->start_mode >= 0) param_set(P_INPUT_MODE, (float)opt->start_mode);
     if (opt && opt->start_tab) g->tab = opt->start_tab;
+    if (opt && opt->open_audio) g->audio_open = true;
     g->last_mode = param_geti(P_INPUT_MODE);
     apply_audio(g);
     apply_midi(g);

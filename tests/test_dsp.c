@@ -951,6 +951,43 @@ static void test_gain_and_bends(void)
     params_init();
 }
 
+static void test_limiter(void)
+{
+    printf("Teste 5e: limitador da saída\n");
+    static Engine e;
+    static float out[2 * 256];
+    params_init();
+    param_set(P_MASTER, 1.0f); param_set(P_OSC1_WAVE, 1); param_set(P_OSC2_WAVE, 1); param_set(P_CUTOFF, 12000);
+    param_set(P_DIST_ON, 1); param_set(P_REV_MIX, 0.8f);
+    params_smooth_snap();
+    engine_init(&e, SR);
+    int chord[] = {48, 52, 55, 60, 64, 67};
+    for (int i = 0; i < 6; i++) engine_ui_event(&e, EV_NOTE_ON, chord[i], 127);
+    float pk = 0;
+    int finite = 1;
+    for (int b = 0; b < SR * 3 / 256; b++) {
+        engine_process(&e, NULL, 0, out, 256);
+        for (int i = 0; i < 512; i++) { if (!isfinite(out[i])) finite = 0; pk = fmaxf(pk, fabsf(out[i])); }
+    }
+    unsigned lim = atomic_load(&e.diag.limited);
+    printf("  acorde de 6 notas no volume máximo: pico %.3f (limite 0,891), limitador atuou em %u amostras\n", pk, lim);
+    CHECK(finite && pk <= 0.8915f, "o limitador deixou passar acima de -1 dBFS");
+    CHECK(lim > 0, "o diagnóstico não contou o limitador");
+    engine_free(&e);
+
+    /* som baixo: o limitador não mexe */
+    params_init();
+    param_set(P_MASTER, 0.3f);
+    params_smooth_snap();
+    engine_init(&e, SR);
+    engine_ui_event(&e, EV_NOTE_ON, 60, 60);
+    for (int b = 0; b < SR / 256; b++) engine_process(&e, NULL, 0, out, 256);
+    printf("  nota baixa: limitador atuou em %u amostras\n", atomic_load(&e.diag.limited));
+    CHECK(atomic_load(&e.diag.limited) == 0, "o limitador mexeu num som baixo");
+    engine_free(&e);
+    params_init();
+}
+
 static void test_smoothing(void)
 {
     printf("Teste 5b: knobs suavizados (sem degraus)\n");
@@ -1576,6 +1613,7 @@ int main(void)
     test_fx();
     test_guitar_fx();
     test_gain_and_bends();
+    test_limiter();
     test_smoothing();
     test_denormals();
     test_arp();

@@ -37,6 +37,23 @@ typedef struct {
     int  asio;      /* >= 0: driver ASIO (entrada e saída juntas); -1: miniaudio */
 } AudioDevice;
 
+/* Diagnóstico: o que pode fazer o som estalar ou distorcer. Escrito pela
+   thread de áudio, lido pela tela; zerado pela tela (guarda 0). */
+typedef struct {
+    _Atomic float    cpu_avg;    /* parte do tempo de cada bloco gasta processando (0..1) */
+    _Atomic float    cpu_peak;   /* maior valor desde que zerou */
+    atomic_uint      overloads;  /* blocos que passaram de 90% do tempo disponível */
+    atomic_uint      dropouts;   /* o sistema atrasou a chamada de áudio (só no app) */
+    atomic_uint      in_clips;   /* blocos com a entrada da guitarra saturada (>= 0,98) */
+    atomic_uint      limited;    /* amostras em que o limitador da saída reduziu o volume */
+    atomic_uint      resets;     /* quantas vezes foi zerado (a tela usa para marcar a hora) */
+    double           t0, frames_total; /* relógio x áudio entregue desde que começou a contar */
+    double           win_start, win_min, prev_min; /* menor atraso em janelas de 0,5 s */
+    int              gaps_on;    /* contar atrasos de chamada (só com aparelho aberto pelo app) */
+    double           warm_until; /* logo depois de abrir o aparelho, não conta (o áudio está se acomodando) */
+    unsigned         bridge_base;/* falhas da ponte até o último zerar */
+} EngineDiag;
+
 typedef struct {
     float  sr;
     Synth  synth;
@@ -97,6 +114,9 @@ typedef struct {
     _Atomic float scope[SCOPE_SIZE];
     atomic_uint   scope_pos;
     _Atomic float peak;
+    float  lim_gain;         /* limitador da saída (1 = sem redução) */
+    float  lim_rel;
+    EngineDiag diag;
     atomic_uchar  notes_on[128];
     atomic_int    beat;
 
@@ -137,6 +157,10 @@ int  engine_harmony_notes(int note, int out[2]);
 
 /* Liga FTZ/DAZ na thread atual (o callback já chama sozinho). */
 void engine_disable_denormals(void);
+/* zera os números do diagnóstico */
+void engine_diag_reset(Engine *e);
+/* falhas da ponte entre aparelhos (faltou/sobrou amostra); 0 sem ponte */
+unsigned engine_bridge_faults(const Engine *e);
 
 /* Envia um evento da thread da interface (teclado/piano). */
 void engine_ui_event(Engine *e, EventType type, int note, int vel);
