@@ -76,11 +76,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VSYNTH_VERSAO_TESTE: 0.0.1
         run: |
-          # uma versão já publicada, com os arquivos (a "última" pode ser a que
-          # este workflow ainda está publicando); a resposta vem pelo gh (com
-          # login) e o app a lê do arquivo
+          # a versão publicada mais nova que já tem os três arquivos (a que
+          # este workflow está publicando ainda não tem: fica a anterior); a
+          # resposta vem pelo gh (com login) e o app a lê do arquivo
           T=$(mktemp -d)
-          gh api repos/${{ github.repository }}/releases/tags/2.0.0 > "$T/rel.json"
+          gh api repos/${{ github.repository }}/releases --jq '[.[] | select(.draft | not) | select(.assets | map(.name) | contains(["VirtualSynth-Linux.tar.gz", "VirtualSynth-macOS.zip", "VirtualSynth-Windows.zip"]))][0]' > "$T/rel.json"
+          echo "Testando com a versão $(jq -r .tag_name "$T/rel.json")"
           export VSYNTH_ATUALIZACAO_API="file://$T/rel.json"
           cp -r VirtualSynth-Linux "$T/"
           mkdir -p "$T/home/.clap" && cp VirtualSynth-Linux/Plugins/VirtualSynth.clap "$T/home/.clap/"
@@ -152,10 +153,12 @@ jobs:
         with:
           name: VirtualSynth-Windows
       - name: Versão publicada para o teste da atualização
-        shell: pwsh
+        shell: bash # o Git Bash do Windows, onde o gh já está
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api repos/${{ github.repository }}/releases/tags/2.0.0 > rel.json
+        run: |
+          gh api repos/${{ github.repository }}/releases --jq '[.[] | select(.draft | not) | select(.assets | map(.name) | contains(["VirtualSynth-Linux.tar.gz", "VirtualSynth-macOS.zip", "VirtualSynth-Windows.zip"]))][0]' > rel.json
+          grep -o '"tag_name":"[^"]*"' rel.json
       - name: Atualização pelo próprio app (de ponta a ponta, com o .exe aberto)
         env:
           VSYNTH_VERSAO_TESTE: 0.0.1
@@ -205,7 +208,8 @@ jobs:
           VSYNTH_VERSAO_TESTE: 0.0.1
         run: |
           T=$(mktemp -d)
-          gh api repos/${{ github.repository }}/releases/tags/2.0.0 > "$T/rel.json"
+          gh api repos/${{ github.repository }}/releases --jq '[.[] | select(.draft | not) | select(.assets | map(.name) | contains(["VirtualSynth-Linux.tar.gz", "VirtualSynth-macOS.zip", "VirtualSynth-Windows.zip"]))][0]' > "$T/rel.json"
+          echo "Testando com a versão $(jq -r .tag_name "$T/rel.json")"
           export VSYNTH_ATUALIZACAO_API="file://$T/rel.json"
           ditto VirtualSynth-macOS "$T/VirtualSynth-macOS"
           mkdir -p "$T/home/Library/Audio/Plug-Ins/CLAP" && ditto VirtualSynth-macOS/Plugins/VirtualSynth.clap "$T/home/Library/Audio/Plug-Ins/CLAP/VirtualSynth.clap"
