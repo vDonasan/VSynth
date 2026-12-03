@@ -108,17 +108,38 @@ typedef struct {
     struct { int id; float v; } pend[256];
     atomic_uint         pend_w, pend_r;
 #endif
+    double              blk_beats, blk_bps; /* posição da DAW no começo do bloco, tempos por segundo */
 } Inst;
+
+/* Id que o host vê. É a posição na tabela, menos para os parâmetros cuja
+   faixa mudou depois de lançados: a DAW guarda a automação de 0 a 1 (o
+   VST3 sempre), e com outra faixa o mesmo número viraria outro valor (a
+   Fonte da modulação ganhou o LFO 2 na 2.1.0: "Nível guitarra" virava
+   "LFO 2"). Com id novo, a automação antiga fica de fora em vez de tocar
+   outra coisa. */
+#define ID_V210 0x2100u
+static int range_changed(int id)
+{
+    return id >= P_MOD0_SRC && id <= P_MOD5_AMT && ((id - P_MOD0_SRC) % 4 == 0 || (id - P_MOD0_SRC) % 4 == 1);
+}
+static clap_id to_clap(int id) { return range_changed(id) ? ID_V210 + (clap_id)id : (clap_id)id; }
+static int from_clap(clap_id cid)
+{
+    if (cid >= ID_V210 && cid < ID_V210 + P_COUNT && range_changed((int)(cid - ID_V210))) return (int)(cid - ID_V210);
+    if (cid < P_COUNT && !range_changed((int)cid)) return (int)cid;
+    return -1;
+}
 
 static void apply_param(Inst *p, const clap_event_param_value_t *ev)
 {
-    if (ev->param_id >= P_COUNT) return;
+    int id = from_clap(ev->param_id);
+    if (id < 0) return;
     ParamSet *old = params_bind(&p->ps);
-    param_set((int)ev->param_id, (float)ev->value);
+    param_set(id, (float)ev->value);
     params_bind(old);
 #ifdef VSYNTH_GUI
     /* veio do host: a tela não deve devolvê-lo como mudança dela */
-    atomic_store(&p->seen[ev->param_id], atomic_load(&p->ps.values[ev->param_id]));
+    atomic_store(&p->seen[id], atomic_load(&p->ps.values[id]));
 #endif
 }
 
@@ -138,7 +159,7 @@ static void push_gui_changes(Inst *p, const clap_output_events_t *out)
         e.header.size = sizeof e;
         e.header.space_id = CLAP_CORE_EVENT_SPACE_ID;
         e.header.type = CLAP_EVENT_PARAM_VALUE;
-        e.param_id = (clap_id)id;
+        e.param_id = to_clap(id);
         e.note_id = -1; e.port_index = -1; e.channel = -1; e.key = -1;
         e.value = v;
         out->try_push(out, &e.header);
@@ -351,6 +372,9 @@ static void run_block(Inst *p, const clap_process_t *pr, uint32_t from, uint32_t
         src = pr->audio_inputs[0].data32[0] + from; /* guitarra no canal esquerdo (ou trilha mono) */
     if (src) memcpy(p->in, src, n * sizeof(float));
     else memset(p->in, 0, n * sizeof(float));
+    /* posição da música no começo DESTE pedaço (o bloco é dividido nos
+       eventos): senão cada pedaço puxava os LFOs de volta ao começo do bloco */
+    p->e->host_beats = p->blk_beats < 0.0 ? -1.0 : p->blk_beats + (double)from * p->blk_bps / p->e->sr;
     engine_process(p->e, p->in, 1, p->out, (int)n);
     if (pr->audio_outputs_count > 0 && pr->audio_outputs[0].data32) {
         const clap_audio_buffer_t *o = &pr->audio_outputs[0];
@@ -371,10 +395,12 @@ static clap_process_status p_process(const clap_plugin_t *pl, const clap_process
 
     if (pr->transport && (pr->transport->flags & CLAP_TRANSPORT_HAS_TEMPO) && pr->transport->tempo > 0)
         param_set(P_BPM, (float)pr->transport->tempo);
-    p->e->host_beats = -1.0;
+    p->blk_beats = -1.0;
     if (pr->transport && (pr->transport->flags & CLAP_TRANSPORT_HAS_BEATS_TIMELINE) &&
-        (pr->transport->flags & CLAP_TRANSPORT_IS_PLAYING))
-        p->e->host_beats = (double)pr->transport->song_pos_beats / (double)CLAP_BEATTIME_FACTOR;
+        (pr->transport->flags & CLAP_TRANSPORT_IS_PLAYING)) {
+        p->blk_beats = (double)pr->transport->song_pos_beats / (double)CLAP_BEATTIME_FACTOR;
+        p->blk_bps = param_get(P_BPM) / 60.0;
+    }
 
     /* eventos no ponto exato do bloco em que chegaram */
     uint32_t nev = pr->in_events ? pr->in_events->size(pr->in_events) : 0, ei = 0, pos = 0;
@@ -441,7 +467,7 @@ static bool pa_info(const clap_plugin_t *pl, uint32_t index, clap_param_info_t *
     int id = g_vis[index];
     const ParamDef *d = param_def(id);
     memset(info, 0, sizeof *info);
-    info->id = (clap_id)id;
+    info->id = to_clap(id);
     info->flags = CLAP_PARAM_IS_AUTOMATABLE;
     if (d->kind == K_INT || d->kind == K_BOOL || d->kind == K_CHOICE) info->flags |= CLAP_PARAM_IS_STEPPED;
     if (d->kind == K_CHOICE || d->kind == K_BOOL) info->flags |= CLAP_PARAM_IS_ENUM;
@@ -452,17 +478,19 @@ static bool pa_info(const clap_plugin_t *pl, uint32_t index, clap_param_info_t *
     info->default_value = id == P_INPUT_MODE ? 2 : d->def;
     return true;
 }
-static bool pa_value(const clap_plugin_t *pl, clap_id id, double *v)
+static bool pa_value(const clap_plugin_t *pl, clap_id cid, double *v)
 {
     Inst *p = pl->plugin_data;
-    if (id >= P_COUNT) return false;
+    int id = from_clap(cid);
+    if (id < 0) return false;
     *v = atomic_load_explicit(&p->ps.values[id], memory_order_relaxed);
     return true;
 }
-static bool pa_to_text(const clap_plugin_t *pl, clap_id id, double value, char *buf, uint32_t size)
+static bool pa_to_text(const clap_plugin_t *pl, clap_id cid, double value, char *buf, uint32_t size)
 {
     (void)pl;
-    if (id >= P_COUNT) return false;
+    int id = from_clap(cid);
+    if (id < 0) return false;
     /* formata num conjunto de rascunho, sem mexer na instância */
     static _Thread_local ParamSet scratch;
     ParamSet *old = params_bind(&scratch);
@@ -475,10 +503,11 @@ static bool pa_to_text(const clap_plugin_t *pl, clap_id id, double value, char *
 }
 /* o contrário de param_format: entende todas as unidades que ele escreve
    ("1.2 kHz", "350 ms", "1.50 s", "35%", "40% gtr", "só synth", "ligado") */
-static bool pa_from_text(const clap_plugin_t *pl, clap_id id, const char *text, double *v)
+static bool pa_from_text(const clap_plugin_t *pl, clap_id cid, const char *text, double *v)
 {
     (void)pl;
-    if (id >= P_COUNT || !text) return false;
+    int id = from_clap(cid);
+    if (id < 0 || !text) return false;
     const ParamDef *d = param_def((int)id);
     while (*text == ' ') text++;
     if (d->kind == K_CHOICE && d->choices) {

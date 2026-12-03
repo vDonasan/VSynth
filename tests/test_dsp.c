@@ -1054,6 +1054,26 @@ static void test_denormals(void)
 
 static void synth_sink(void *user, const Event *e) { synth_handle_event((Synth *)user, e); }
 
+/* Diagnóstico: o plugin recebe o bloco picado nos eventos (às vezes 1
+   amostra). O custo fixo de uma chamada não pode virar "processador cheio". */
+static void test_diag_tiny_blocks(void)
+{
+    printf("Teste 5f: processador medido com blocos picados\n");
+    params_init();
+    static Engine en;
+    engine_init(&en, SR);
+    static float in[256], out[512];
+    for (int k = 0; k < 2000; k++) {
+        engine_process(&en, in, 1, out, 1);
+        engine_process(&en, in, 1, out, 255);
+    }
+    float pk = atomic_load(&en.diag.cpu_peak);
+    int ov = atomic_load(&en.diag.overloads);
+    printf("  pico %.0f%%, blocos atrasados %d %s\n", pk * 100, ov, pk < 0.5f && ov == 0 ? "ok" : "ERRO");
+    CHECK(pk < 0.5f && ov == 0, "blocos picados parecem processador cheio");
+    engine_free(&en);
+}
+
 /* LFO no tempo, LFO 2 na matriz e uníssono */
 static float corr_at(const float *x, int n, int lag)
 {
@@ -1857,6 +1877,7 @@ int main(void)
     test_guitar_fx();
     test_gain_and_bends();
     test_limiter();
+    test_diag_tiny_blocks();
     test_lfo_unison();
     test_smoothing();
     test_denormals();

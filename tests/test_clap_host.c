@@ -269,6 +269,86 @@ int main(int argc, char **argv)
         free(gtr);
     }
 
+    /* 5b. Fonte da modulação: faixa nova (LFO 2) com id novo, para a
+       automação antiga não virar outra fonte; o valor novo chega certo */
+    clap_id src0 = find_param(a, "Fonte", "Modulação");
+    CHECK(src0 != CLAP_INVALID_ID && src0 >= 0x2100, "Fonte da modulação sem o id novo");
+    if (src0 != CLAP_INVALID_ID) {
+        clap_event_param_value_t s6 = pv(src0, 6.0);
+        il_init(&il); il.ev[il.n++] = &s6.header; run(a, 1, &il, &ol, NULL, NULL);
+        double vs = -1;
+        pa->get_value(a, src0, &vs);
+        char st[64] = "";
+        pa->value_to_text(a, src0, vs, st, sizeof st);
+        printf("  Fonte da modulação: id 0x%x, valor %.0f (\"%s\")\n", (unsigned)src0, vs, st);
+        CHECK(vs == 6.0 && !strcmp(st, "LFO 2"), "Fonte da modulação não chegou ao LFO 2");
+        double dummy;
+        CHECK(!pa->get_value(a, src0 - 0x2100, &dummy), "o id antiga da Fonte ainda responde");
+    }
+
+    /* 5c. LFO no tempo, com a música tocando, igual com e sem eventos no meio
+       do bloco (o plugin divide o bloco neles) */
+    {
+        const clap_plugin_t *x[2] = {make(f), make(f)};
+        CHECK(x[0] && x[1], "não criou as instâncias do teste do LFO");
+        double diff = 0, total = 0;
+        if (x[0] && x[1]) {
+            const char *names[4][2] = {{"Forma", "LFO"}, {"Tempo", "LFO"}, {"Quantidade", "Modulação"}, {"Destino", "Modulação"}};
+            for (int k = 0; k < 2; k++) {
+                const clap_plugin_t *p = x[k];
+                clap_id ids[4];
+                for (int j = 0; j < 4; j++) ids[j] = find_param(p, names[j][0], names[j][1]);
+                /* LFO 1 quadrado em 1/16 no volume (cabo 1: fonte LFO, já é o padrão do cabo 3,
+                   aqui o cabo 1 vira LFO -> volume) */
+                clap_id src = find_param(p, "Fonte", "Modulação");
+                clap_event_param_value_t e1 = pv(ids[0], 3), e2 = pv(ids[1], 7), e3 = pv(src, 1), e4 = pv(ids[3], 2), e5 = pv(ids[2], 0.9);
+                clap_event_note_t nt = {{sizeof nt, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_NOTE_ON, 0}, -1, 0, 0, 57, 0.8};
+                il_init(&il);
+                il.ev[il.n++] = &e1.header; il.ev[il.n++] = &e2.header; il.ev[il.n++] = &e3.header;
+                il.ev[il.n++] = &e4.header; il.ev[il.n++] = &e5.header; il.ev[il.n++] = &nt.header;
+                run(p, 1, &il, &ol, NULL, NULL);
+            }
+            static float inL[512], inR[512], oL[2][512], oR[2][512];
+            float *ins[2] = {inL, inR};
+            for (int blk = 0; blk < 60; blk++) {
+                for (int k = 0; k < 2; k++) {
+                    float *outs[2] = {oL[k], oR[k]};
+                    clap_audio_buffer_t ib = {ins, NULL, 2, 0, 0}, ob = {outs, NULL, 2, 0, 0};
+                    clap_event_transport_t tr;
+                    memset(&tr, 0, sizeof tr);
+                    tr.header.size = sizeof tr;
+                    tr.header.type = CLAP_EVENT_TRANSPORT;
+                    tr.flags = CLAP_TRANSPORT_HAS_TEMPO | CLAP_TRANSPORT_HAS_BEATS_TIMELINE | CLAP_TRANSPORT_IS_PLAYING;
+                    tr.tempo = 120.0;
+                    tr.song_pos_beats = (clap_beattime)llround((blk * 512 / SRATE) * 2.0 * CLAP_BEATTIME_FACTOR);
+                    /* instância 1: um evento que não muda o som, no meio do bloco */
+                    clap_event_param_value_t mid = pv(find_param(x[k], "Vol. looper", NULL), 0.8);
+                    mid.header.time = 217;
+                    il_init(&il);
+                    if (k == 1) il.ev[il.n++] = &mid.header;
+                    clap_process_t pr;
+                    memset(&pr, 0, sizeof pr);
+                    pr.frames_count = 512;
+                    pr.transport = &tr;
+                    pr.audio_inputs = &ib; pr.audio_inputs_count = 1;
+                    pr.audio_outputs = &ob; pr.audio_outputs_count = 1;
+                    pr.in_events = &il.in;
+                    pr.out_events = &ol.out;
+                    x[k]->process(x[k], &pr);
+                }
+                if (blk < 10) continue;
+                for (int i = 0; i < 512; i++) {
+                    diff += fabs(oL[0][i] - oL[1][i]);
+                    total += fabs(oL[0][i]);
+                }
+            }
+        }
+        double rel = total > 0 ? diff / total : 1.0;
+        printf("  LFO no tempo com evento no meio do bloco: diferença %.4f%% %s\n", 100 * rel, rel < 0.001 ? "ok" : "ERRO");
+        CHECK(rel < 0.001, "LFO no tempo volta para trás quando o bloco é dividido");
+        for (int k = 0; k < 2; k++) if (x[k]) x[k]->destroy(x[k]);
+    }
+
     a->destroy(a);
     b->destroy(b);
     entry->deinit();

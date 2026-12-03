@@ -540,11 +540,20 @@ void engine_process(Engine *e, const float *in, int in_channels, float *out, int
     /* quanto do tempo do bloco foi gasto processando */
     EngineDiag *d = &e->diag;
     if (d->warm_until > 0) return; /* o áudio ainda está se acomodando */
-    float load = (float)((mono_now() - t0) / (frames / (double)e->sr));
-    float avg = atomic_load_explicit(&d->cpu_avg, memory_order_relaxed);
-    atomic_store_explicit(&d->cpu_avg, avg + (load - avg) * 0.02f, memory_order_relaxed);
-    if (load > atomic_load_explicit(&d->cpu_peak, memory_order_relaxed)) atomic_store_explicit(&d->cpu_peak, load, memory_order_relaxed);
-    if (load > 0.9f) atomic_fetch_add_explicit(&d->overloads, 1, memory_order_relaxed);
+    /* Mede em trechos de pelo menos 64 amostras: o plugin recebe o bloco da
+       DAW picado nos eventos (às vezes 1 amostra), e o custo fixo de uma
+       chamada sobre um pedaço minúsculo parecia "100% do processador". */
+    d->acc_time += mono_now() - t0;
+    d->acc_frames += frames;
+    if (d->acc_frames >= 64) {
+        float load = (float)(d->acc_time / (d->acc_frames / (double)e->sr));
+        d->acc_time = 0.0;
+        d->acc_frames = 0;
+        float avg = atomic_load_explicit(&d->cpu_avg, memory_order_relaxed);
+        atomic_store_explicit(&d->cpu_avg, avg + (load - avg) * 0.02f, memory_order_relaxed);
+        if (load > atomic_load_explicit(&d->cpu_peak, memory_order_relaxed)) atomic_store_explicit(&d->cpu_peak, load, memory_order_relaxed);
+        if (load > 0.9f) atomic_fetch_add_explicit(&d->overloads, 1, memory_order_relaxed);
+    }
     if (in && param_geti(P_INPUT_MODE) == 2) { /* entrada saturada: a distorção já vem da interface */
         int ch = in_channels > 0 ? in_channels : 1, chan = atomic_load_explicit(&e->cap_channel, memory_order_relaxed);
         if (chan < 0 || chan >= ch) chan = 0;
@@ -571,7 +580,6 @@ static void engine_process_inner(Engine *e, const float *in, int in_channels, fl
     }
     const int   arp_on = param_geti(P_ARP_ON);
     const float bpm    = param_get(P_BPM);
-    const float smooth = 1.0f - expf(-(float)ENGINE_CHUNK / (0.03f * e->sr));
     const int   recording  = atomic_load_explicit(&e->rec_on, memory_order_relaxed);
     Event ev;
 
@@ -621,7 +629,9 @@ static void engine_process_inner(Engine *e, const float *in, int in_channels, fl
     for (int done = 0; done < frames; done += ENGINE_CHUNK) {
         int n = frames - done < ENGINE_CHUNK ? frames - done : ENGINE_CHUNK;
         /* parâmetros suavizados a cada pedaço de 32 amostras: sem "zíper" */
-        params_smooth_step(smooth);
+        /* pelo tamanho do pedaço: o plugin pica o bloco nos eventos, e um
+           pedaço curto contando como um inteiro mudava a suavização */
+        params_smooth_step(1.0f - expf(-(float)n / (0.03f * e->sr)));
         e->synth.bpm = bpm;
         synth_load_params(&e->synth);
         const float master   = param_s(P_MASTER);

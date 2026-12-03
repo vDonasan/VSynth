@@ -52,6 +52,8 @@ typedef struct {
     int              gaps_on;    /* contar atrasos de chamada (só com aparelho aberto pelo app) */
     double           warm_until; /* logo depois de abrir o aparelho, não conta (o áudio está se acomodando) */
     unsigned         bridge_base;/* falhas da ponte até o último zerar */
+    double acc_time;   /* tempo de processamento acumulado (trechos >= 64 amostras) */
+    int    acc_frames;
 } EngineDiag;
 
 typedef struct {
