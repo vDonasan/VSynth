@@ -119,6 +119,12 @@ folder (`%APPDATA%\VirtualSynth\presets` on Windows,
   English interface, and settings remembered between sessions
 - **Low latency:** buffers from 32 samples, exclusive mode (WASAPI), ASIO
   drivers on Windows and a real round-trip latency meter
+- **Clean output:** a limiter at the end keeps everything under -1 dBFS (a
+  loud chord through delay and reverb used to clip); below that the sound is
+  untouched
+- **Diagnostics:** processor use, late blocks, system dropouts, faults in the
+  bridge between two devices, guitar clipping at the interface and limiter
+  time, with the likely cause in plain words
 
 ## How to use
 
@@ -293,6 +299,29 @@ In the **gear** button on the top bar (audio settings):
   its input (or hold the mic to the speaker) and click **Medir** (Measure). The
   app plays 5 clicks, listens for each one coming back and shows the median
   round-trip time.
+
+#### Diagnostics
+
+Also in the gear button: if the sound clicks, drops out or distorts, look at
+**Diagnóstico** (Diagnostics). It counts since the audio was opened (or since
+**Zerar**, Reset):
+- **Processador** (Processor): how much of each audio block's time the app
+  uses, average and peak. Above 90% the sound breaks up.
+- **Blocos atrasados** (Late blocks): blocks that took more than 90% of the
+  time available. Raise the buffer.
+- **Picotes do sistema** (System dropouts): times the audio fell behind the
+  clock (driver, other programs, power saving).
+- **Falhas da ponte** (Bridge faults): with input and output on different
+  devices, times samples ran out or piled up. Use the same interface for both.
+- **Guitarra saturada** (Guitar clipping): the guitar hit the interface's
+  maximum, so the distortion comes from there. Lower the gain knob on the
+  interface.
+- **Limitador** (Limiter): time the output limiter held the volume. Lower the
+  master volume.
+
+A line at the bottom says what to do, and the status bar warns when one of
+these happens while you play. In the plugin, the status bar shows the
+processor use.
 
 If the delay feels much longer than the numbers above, most of it is probably
 the audio path, not the note detection: on Windows, shared mode can easily add
