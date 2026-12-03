@@ -53,6 +53,9 @@ typedef enum {
     P_GFX_MOD_ON, P_GFX_MOD_TYPE, P_GFX_MOD_RATE, P_GFX_MOD_DEPTH, P_GFX_MOD_MIX,
     P_GFX_DLY_ON, P_GFX_DLY_SYNC, P_GFX_DLY_TIME, P_GFX_DLY_FB, P_GFX_DLY_MIX,
     P_GFX_REV_ON, P_GFX_REV_SIZE, P_GFX_REV_MIX,
+    /* LFOs no tempo do BPM, segundo LFO e uníssono (supersaw) */
+    P_LFO_SYNC, P_LFO_SHAPE, P_LFO2_RATE, P_LFO2_SHAPE, P_LFO2_SYNC,
+    P_UNI_VOICES, P_UNI_SPREAD,
     P_COUNT
 } ParamId;
 

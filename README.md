@@ -80,10 +80,13 @@ folder (`%APPDATA%\VirtualSynth\presets` on Windows,
 
 ## Features
 
-- **Sound:** 2 oscillators, resonant filter, 2 envelopes, LFO, 8 voices
-- **Modulation:** 6 "patch cables" connecting sources (LFO, filter envelope,
-  velocity, mod wheel, guitar level) to destinations (pitch, cutoff, volume,
-  oscillator mix)
+- **Sound:** 2 oscillators with unison (up to 7 detuned copies per note, a
+  real supersaw), resonant filter, 2 envelopes, 2 LFOs (sine, triangle, saw,
+  square, random; free in Hz or synced to the BPM, from 4 bars to 1/16, locked
+  to the DAW's grid in the plugin), 8 voices
+- **Modulation:** 6 "patch cables" connecting sources (LFO, LFO 2, filter
+  envelope, velocity, mod wheel, guitar level) to destinations (pitch, cutoff,
+  volume, oscillator mix)
 - **Effects:** distortion, chorus, phaser, delay (free or synced to BPM,
   ping-pong) and reverb, as a pedalboard: switch each pedal on/off and drag to
   reorder
@@ -104,7 +107,7 @@ folder (`%APPDATA%\VirtualSynth\presets` on Windows,
     instead of the string
 - **Plugin:** CLAP and VST3 for REAPER and other DAWs (see above)
 - **Looper:** record, loop, overdub and undo (up to 60 s), with metronome
-- **Presets:** 46 factory presets in 8 categories (Lead, Pad, Bass, Keys,
+- **Presets:** 48 factory presets in 8 categories (Lead, Pad, Bass, Keys,
   Pluck, Arpeggio, Guitar, Pedals) plus your own, with a browser and search.
   Pedals presets are guitar sounds (clean, blues, crunch, solo lead, modern
   heavy, fuzz, surf, ambient); Guitar presets layer the guitar and the synth
@@ -291,7 +294,12 @@ the same interface for both, or ASIO, is still the lowest-latency setup.
 
 ### 2. Shape the sound (tabs)
 
-- **Som** (Sound): waveforms, filter, envelopes and LFO.
+- **Som** (Sound): waveforms, filter, envelopes and the LFOs. **Uníssono**
+  (Unison) stacks detuned copies of each note and **Espalhar** (Spread) sets
+  how far apart they are: 7 copies with saw waves is the classic supersaw.
+  The LFO box switches between **LFO 1** and **LFO 2**; pick a shape and a
+  **Tempo** (a note value synced to the BPM) or leave it on **Livre** (Free)
+  to use the rate knob in Hz. LFO 2 is used from the Modulation tab.
 - **Efeitos** (Effects): the pedalboard. Stomp the big switch to turn a pedal
   on; drag a pedal by its handle to change the order. The "Cadeia de sinal"
   (signal chain) line shows the path. Delay **Tempo** in 1/8, 1/16... follows

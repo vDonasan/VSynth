@@ -21,6 +21,8 @@ void synth_init(Synth *s, float sample_rate)
 {
     memset(s, 0, sizeof *s);
     s->sr = sample_rate;
+    s->bpm = 120.0f;
+    s->lfo[0].rnd = 12345u; s->lfo[1].rnd = 67890u;
     synth_load_params(s);
 }
 
@@ -35,7 +37,15 @@ void synth_load_params(Synth *s)
     p->resonance   = param_s(P_RESONANCE);
     p->amp_env     = (AdsrParams){param_get(P_ATTACK), param_get(P_DECAY), param_get(P_SUSTAIN), param_get(P_RELEASE)};
     p->filt_env    = (AdsrParams){param_get(P_FATTACK), param_get(P_FDECAY), param_get(P_FSUSTAIN), param_get(P_FRELEASE)};
-    p->lfo_rate    = param_s(P_LFO_RATE);
+    float bpm      = s->bpm > 1.0f ? s->bpm : 120.0f;
+    p->lfo_rate    = lfo_rate_hz(param_s(P_LFO_RATE), param_geti(P_LFO_SYNC), bpm);
+    p->lfo_shape   = (LfoShape)param_geti(P_LFO_SHAPE);
+    p->lfo2_rate   = lfo_rate_hz(param_s(P_LFO2_RATE), param_geti(P_LFO2_SYNC), bpm);
+    p->lfo2_shape  = (LfoShape)param_geti(P_LFO2_SHAPE);
+    p->uni_voices  = param_geti(P_UNI_VOICES);
+    if (p->uni_voices < 1) p->uni_voices = 1;
+    if (p->uni_voices > UNI_MAX) p->uni_voices = UNI_MAX;
+    p->uni_cents   = 50.0f * param_s(P_UNI_SPREAD);
     p->glide       = param_s(P_GLIDE);
     p->volume      = param_s(P_SYNTH_LEVEL);
     p->mod_wheel   = param_s(P_MODWHEEL);
@@ -113,6 +123,60 @@ float synth_adsr_next(Adsr *e, const AdsrParams *p, float sr) { return adsr_next
 float synth_oscillator(Waveform w, float t, float dt) { return oscillator(w, t, dt); }
 
 /* ------------------------------------------------------------------ */
+/* LFOs e uníssono                                                     */
+/* ------------------------------------------------------------------ */
+float lfo_rate_hz(float rate, int sync, float bpm)
+{
+    /* duração de um ciclo, em tempos (semínimas) */
+    static const float beats[10] = {0, 16, 8, 4, 2, 1, 0.5f, 0.25f, 2.0f / 3.0f, 1.0f / 3.0f};
+    if (sync <= 0 || sync > 9 || bpm <= 0.0f) return rate;
+    return bpm / 60.0f / beats[sync];
+}
+
+void lfo_align(Lfo *l, int sync, double beats)
+{
+    static const double cyc[10] = {0, 16, 8, 4, 2, 1, 0.5, 0.25, 2.0 / 3.0, 1.0 / 3.0};
+    if (sync <= 0 || sync > 9 || beats < 0.0) return;
+    double c = beats / cyc[sync];
+    float ph = (float)(c - floor(c));
+    if (ph < l->ph - 0.5f) { /* passou da volta: sorteia o próximo valor */
+        l->rnd = l->rnd * 1664525u + 1013904223u;
+        l->sh = (float)(l->rnd >> 8) / 8388608.0f - 1.0f;
+    }
+    l->ph = ph;
+}
+
+float lfo_step(Lfo *l, LfoShape shape, float rate, float sr)
+{
+    float ph = l->ph, v;
+    switch (shape) {
+    case LFO_TRIANGLE: v = ph < 0.5f ? 4.0f * ph - 1.0f : 3.0f - 4.0f * ph; break;
+    case LFO_SAW:      v = 1.0f - 2.0f * ph; break; /* desce: "wah" que fecha a cada ciclo */
+    case LFO_SQUARE:   v = ph < 0.5f ? 1.0f : -1.0f; break;
+    case LFO_RANDOM:   v = l->sh; break;
+    default:           v = sinf(TWO_PI_F * ph); break;
+    }
+    l->ph += rate / sr;
+    if (l->ph >= 1.0f) {
+        l->ph -= floorf(l->ph);
+        l->rnd = l->rnd * 1664525u + 1013904223u;
+        l->sh = (float)(l->rnd >> 8) / 8388608.0f - 1.0f;
+    }
+    return v;
+}
+
+float synth_unison_pos(int k, int n)
+{
+    /* a cópia 0 fica na nota; as outras se abrem em pares (+, -) */
+    if (k <= 0 || n <= 1) return 0.0f;
+    int pairs = n / 2; /* n=2: 1, n=3: 1, n=7: 3 */
+    float mag = (float)((k + 1) / 2) / (float)pairs;
+    /* as de dentro ficam mais perto (como no supersaw): curva suave */
+    mag = mag * (0.35f + 0.65f * mag);
+    return (k & 1) ? mag : -mag;
+}
+
+/* ------------------------------------------------------------------ */
 /* Gerência de vozes                                                   */
 /* ------------------------------------------------------------------ */
 static Voice *alloc_voice(Synth *s)
@@ -154,6 +218,14 @@ static void voice_start(Synth *s, Voice *v, int note, float exact_note, float ve
     v->fast_glide  = 0;
     if (!was_active) {
         v->phase1 = v->phase2 = 0.0f;
+        /* cópias do uníssono em fases soltas: senão começam todas juntas
+           e a nota "varre" no ataque */
+        for (int k = 0; k < UNI_MAX; k++) {
+            unsigned h = (v->age * 2654435761u) ^ (k * 40503u + 977u);
+            h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
+            v->uph1[k] = (h & 0xffff) / 65536.0f;
+            v->uph2[k] = (h >> 16) / 65536.0f;
+        }
         v->ic1eq = v->ic2eq = 0.0f;
         v->amp_env.level = v->filt_env.level = 0.0f;
     }
@@ -335,13 +407,17 @@ void synth_render(Synth *s, float *out, int frames)
     const float k = 2.0f - 1.95f * p->resonance; /* amortecimento do filtro */
     const float damp_coef = 1.0f - expf(-1.0f / (0.003f * sr)); /* sai do abafado em ~3 ms */
     const float kill_mul  = expf(-1.0f / (0.0015f * sr));        /* -60 dB em ~10 ms */
+    /* uníssono: razão de frequência de cada cópia */
+    const int nu = p->uni_voices;
+    float umul[UNI_MAX];
+    for (int k = 0; k < nu; k++) umul[k] = exp2f(p->uni_cents * synth_unison_pos(k, nu) / 1200.0f);
+    const float ugain = 1.0f / sqrtf((float)nu);
 
     for (int i = 0; i < frames; i++) {
         s->input_level_smooth += (s->input_level - s->input_level_smooth) * level_coef;
 
-        float lfo = sinf(TWO_PI_F * s->lfo_phase);
-        s->lfo_phase += p->lfo_rate / sr;
-        if (s->lfo_phase >= 1.0f) s->lfo_phase -= 1.0f;
+        float lfo  = lfo_step(&s->lfo[0], p->lfo_shape, p->lfo_rate, sr);
+        float lfo2 = lfo_step(&s->lfo[1], p->lfo2_shape, p->lfo2_rate, sr);
 
         float sum = 0.0f;
         for (int vi = 0; vi < MAX_VOICES; vi++) {
@@ -353,7 +429,7 @@ void synth_render(Synth *s, float *out, int frames)
             if (v->amp_env.stage == ENV_IDLE) { v->active = 0; continue; }
 
             /* Matriz de modulação */
-            float src[MOD_SRC_COUNT] = {1.0f, lfo, env2, v->velocity, p->mod_wheel, s->input_level_smooth};
+            float src[MOD_SRC_COUNT] = {1.0f, lfo, env2, v->velocity, p->mod_wheel, s->input_level_smooth, lfo2};
             float dst[DST_COUNT]     = {0};
             for (int m = 0; m < MAX_MOD_SLOTS; m++) {
                 const ModSlot *slot = &p->mods[m];
@@ -376,6 +452,17 @@ void synth_render(Synth *s, float *out, int frames)
             float o2  = oscillator(p->osc2_wave, v->phase2, dt2);
             v->phase1 += dt1; if (v->phase1 >= 1.0f) v->phase1 -= 1.0f;
             v->phase2 += dt2; if (v->phase2 >= 1.0f) v->phase2 -= 1.0f;
+            if (nu > 1) { /* cópias desafinadas (a 0 é a de cima) */
+                for (int k = 1; k < nu; k++) {
+                    float u1 = fminf(dt1 * umul[k], 0.5f), u2 = fminf(dt2 * umul[k], 0.5f);
+                    o1 += oscillator(p->osc1_wave, v->uph1[k], u1);
+                    o2 += oscillator(p->osc2_wave, v->uph2[k], u2);
+                    v->uph1[k] += u1; if (v->uph1[k] >= 1.0f) v->uph1[k] -= 1.0f;
+                    v->uph2[k] += u2; if (v->uph2[k] >= 1.0f) v->uph2[k] -= 1.0f;
+                }
+                o1 *= ugain;
+                o2 *= ugain;
+            }
             float mix = clampf(p->osc_mix + dst[DST_OSC_MIX], 0.0f, 1.0f);
             float x   = (1.0f - mix) * o1 + mix * o2;
 

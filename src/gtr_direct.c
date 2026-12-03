@@ -27,6 +27,11 @@ void direct_reset(Direct *d)
     d->state  = -1;
     d->period = sr / 110.0f;
     d->center = 0.0f;
+    d->lfo[0].rnd = 12345u; d->lfo[1].rnd = 67890u;
+    for (int k = 0; k < UNI_MAX; k++) { /* cópias do uníssono em fases soltas */
+        d->uph1[k] = (float)((k * 0.618034f) - (int)(k * 0.618034f));
+        d->uph2[k] = (float)((k * 0.414214f) - (int)(k * 0.414214f));
+    }
     set_band(d);
     d->aenv.stage = d->fenv.stage = ENV_IDLE;
 }
@@ -64,6 +69,10 @@ void direct_process(Direct *d, const Patch *p, const float *in, float *out, int 
     const int   oct = param_geti(P_GTR_OCTAVE);
     const float oct_mul = exp2f((float)oct);
     const float detune_mul = exp2f(p->osc2_detune / 12.0f);
+    const int nu = p->uni_voices > 1 ? (p->uni_voices > UNI_MAX ? UNI_MAX : p->uni_voices) : 1;
+    float umul[UNI_MAX];
+    for (int k = 0; k < nu; k++) umul[k] = exp2f(p->uni_cents * synth_unison_pos(k, nu) / 1200.0f);
+    const float ugain = 1.0f / sqrtf((float)nu);
     const float lvl_att = 1.0f - expf(-1.0f / (0.0005f * sr));
     const float lvl_rel = expf(-1.0f / (0.060f * sr));
     const float env_rel = expf(-1.0f / (0.030f * sr));
@@ -233,11 +242,10 @@ void direct_process(Direct *d, const Patch *p, const float *in, float *out, int 
         if (d->aenv.stage == ENV_IDLE && amp_env <= 0.0f) continue; /* em silêncio */
 
         /* ---- modulação (mesma matriz do synth) ---- */
-        d->lfo_ph += p->lfo_rate / sr;
-        if (d->lfo_ph >= 1.0f) d->lfo_ph -= 1.0f;
-        float lfo = sinf(TWO_PI * d->lfo_ph);
+        float lfo  = lfo_step(&d->lfo[0], p->lfo_shape, p->lfo_rate, sr);
+        float lfo2 = lfo_step(&d->lfo[1], p->lfo2_shape, p->lfo2_rate, sr);
         float lvl = clampf(d->level * 4.0f, 0.0f, 1.0f);
-        float src[MOD_SRC_COUNT] = {1.0f, lfo, fenv, d->velocity, p->mod_wheel, lvl};
+        float src[MOD_SRC_COUNT] = {1.0f, lfo, fenv, d->velocity, p->mod_wheel, lvl, lfo2};
         float dst[DST_COUNT] = {0};
         for (int m = 0; m < MAX_MOD_SLOTS; m++) {
             const ModSlot *s = &p->mods[m];
@@ -291,6 +299,18 @@ void direct_process(Direct *d, const Patch *p, const float *in, float *out, int 
         float o2 = synth_oscillator(p->osc2_wave, d->ph2, dt2);
         d->ph1 += dt1; if (d->ph1 >= 1.0f) d->ph1 -= 1.0f;
         d->ph2 += dt2; if (d->ph2 >= 1.0f) d->ph2 -= 1.0f;
+        if (nu > 1) { /* uníssono: cópias soltas em volta das presas à corda */
+            float e1 = 0.0f, e2 = 0.0f;
+            for (int k = 1; k < nu; k++) {
+                float u1 = fminf(dt1 * umul[k], 0.5f), u2 = fminf(dt2 * umul[k], 0.5f);
+                e1 += synth_oscillator(p->osc1_wave, d->uph1[k], u1);
+                e2 += synth_oscillator(p->osc2_wave, d->uph2[k], u2);
+                d->uph1[k] += u1; if (d->uph1[k] >= 1.0f) d->uph1[k] -= 1.0f;
+                d->uph2[k] += u2; if (d->uph2[k] >= 1.0f) d->uph2[k] -= 1.0f;
+            }
+            o1_synced = (o1_synced + e1) * ugain;
+            o2 = (o2 + e2) * ugain;
+        }
         /* liberados só com a nota confirmada (banda fechada em volta dela) */
         float want_sync = lk ? 1.0f : 0.0f;
         d->synced += (want_sync - d->synced) * sync_coef;

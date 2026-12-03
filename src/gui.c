@@ -32,7 +32,7 @@
 #define REC_DIR    "gravacoes"
 #define MAX_USER_PRESETS 64
 
-enum { DD_PRESET = 1, DD_OUT, DD_IN, DD_MIDI, DD_MOUT, DD_CH, DD_MOD = 20 };
+enum { DD_PRESET = 1, DD_OUT, DD_IN, DD_MIDI, DD_MOUT, DD_CH, DD_MOD = 20, DD_LFO_SHAPE = 60, DD_LFO_SYNC };
 enum { TB_SAVE = 1, TB_SEARCH };
 
 #ifdef GUI_PLUGIN
@@ -124,6 +124,7 @@ typedef struct Gui {
     double lat_next;
 
     /* calibração do gate */
+    int    lfo_view;      /* aba Som: 0 = LFO 1, 1 = LFO 2 */
     int    calibrating;   /* 1: medindo o ruído; 2: medindo as palhetadas (na thread de áudio) */
     float  calib_noise;
     double calib_start;
@@ -683,18 +684,35 @@ static void draw_adsr(Rectangle r, int pa, int pd, int ps, int pr)
     draw_polyline(p, 5, 2, C_AMBER);
 }
 
-static void draw_lfo(Rectangle r)
+static float lfo_shape_at(int shape, float t, int cyc)
+{
+    t -= floorf(t);
+    switch (shape) {
+    case LFO_TRIANGLE: return t < 0.5f ? 4.0f * t - 1.0f : 3.0f - 4.0f * t;
+    case LFO_SAW:      return 1.0f - 2.0f * t;
+    case LFO_SQUARE:   return t < 0.5f ? 1.0f : -1.0f;
+    case LFO_RANDOM: { /* degraus fixos por ciclo, só para a figura */
+        unsigned h = (unsigned)cyc * 2654435761u;
+        h ^= h >> 15;
+        return (float)(h & 1023) / 511.5f - 1.0f;
+    }
+    default: return sinf(t * 2 * PI);
+    }
+}
+
+/* rate: Hz efetivos (com o tempo do BPM) */
+static void draw_lfo(Rectangle r, int shape, float rate)
 {
     well(r);
     DrawLineEx((Vector2){r.x, r.y + r.height / 2}, (Vector2){r.x + r.width, r.y + r.height / 2}, 1, (Color){30, 35, 43, 255});
-    float rate = param_get(P_LFO_RATE), ph = (float)GetTime() * rate;
+    float ph = (float)fmod(GetTime() * rate, 64.0);
     float cycles = clampf(rate * 0.6f, 1.5f, 8.0f);
-    Vector2 p[120];
-    for (int i = 0; i < 120; i++) {
-        float t = i / 119.0f;
-        p[i] = (Vector2){r.x + 4 + (r.width - 8) * t, r.y + r.height / 2 - sinf((t * cycles - ph) * 2 * PI) * r.height * 0.32f};
+    Vector2 p[160];
+    for (int i = 0; i < 160; i++) {
+        float t = i / 159.0f, u = t * cycles - ph + 64.0f;
+        p[i] = (Vector2){r.x + 4 + (r.width - 8) * t, r.y + r.height / 2 - lfo_shape_at(shape, u, (int)floorf(u)) * r.height * 0.32f};
     }
-    draw_polyline(p, 120, 2, C_AMBER);
+    draw_polyline(p, 160, 2, C_AMBER);
 }
 
 static void draw_scope(Gui *g, Rectangle r)
@@ -1216,10 +1234,19 @@ static void tab_sound(Gui *g)
     ui_card(c[0], "OSCILADORES", C_AMBER);
     wave_row(c[0].x + 14, c[0].y + 38, "OSC 1", P_OSC1_WAVE);
     wave_row(c[0].x + 14, c[0].y + 76, "OSC 2", P_OSC2_WAVE);
-    ui_knob(c[0].x + cw * 0.3f, c[0].y + 148, 46, P_OSC_MIX, C_AMBER, "Mistura");
-    ui_knob_bipolar(c[0].x + cw * 0.7f, c[0].y + 148, 46, P_DETUNE, C_AMBER, "Desafinar");
-    ui_tooltip((Rectangle){c[0].x + cw * 0.3f - 30, c[0].y + 122, 60, 76}, "Quanto do OSC 2 entra no som (0% = só OSC 1).");
-    ui_tooltip((Rectangle){c[0].x + cw * 0.7f - 30, c[0].y + 122, 60, 76}, "Desafina o OSC 2 em semitons: um pouco engrossa o som; +12 = uma oitava acima.");
+    {
+        const int ids[4] = {P_OSC_MIX, P_DETUNE, P_UNI_VOICES, P_UNI_SPREAD};
+        const char *lb[4] = {"Mistura", "Desafinar", "Uníssono", "Espalhar"};
+        const char *tip[4] = {"Quanto do OSC 2 entra no som (0% = só OSC 1).",
+                              "Desafina o OSC 2 em semitons: um pouco engrossa o som; +12 = uma oitava acima.",
+                              param_help(P_UNI_VOICES), param_help(P_UNI_SPREAD)};
+        for (int i = 0; i < 4; i++) {
+            float kx = c[0].x + 14 + (cw - 28) * (i + 0.5f) / 4;
+            if (ids[i] == P_DETUNE) ui_knob_bipolar(kx, c[0].y + 152, 40, ids[i], C_AMBER, lb[i]);
+            else ui_knob(kx, c[0].y + 152, 40, ids[i], C_AMBER, lb[i]);
+            ui_tooltip((Rectangle){kx - 30, c[0].y + 126, 60, 74}, tip[i]);
+        }
+    }
 
     ui_card(c[1], "FILTRO", C_AMBER);
     ui_text_right("passa-baixa 12 dB", c[1].x + cw - 14, c[1].y + 12, 11, UI_REGULAR, C_TEXT2);
@@ -1229,15 +1256,37 @@ static void tab_sound(Gui *g)
     ui_tooltip((Rectangle){c[1].x + cw * 0.3f - 34, c[1].y + 120, 68, 80}, "Frequência de corte: mais alto = som mais brilhante.");
     ui_tooltip((Rectangle){c[1].x + cw * 0.7f - 30, c[1].y + 124, 60, 76}, "Realça as frequências perto do corte (som mais \"ácido\").");
 
+    /* LFO: os dois na mesma caixa, escolhidos no topo */
     ui_card(c[2], "LFO", C_AMBER);
     char t[32];
-    param_format(P_LFO_RATE, t, sizeof t);
-    ui_led(c[2].x + cw - 64, c[2].y + 19, 3.5f, sinf((float)GetTime() * param_get(P_LFO_RATE) * 2 * PI) > 0, C_AMBER);
+    int lv = g->lfo_view;
+    Rectangle seg = {c[2].x + 64, c[2].y + 6, 124, 26};
+    if (ui_segmented(seg, "LFO 1;LFO 2", &lv, C_AMBER, C_AMBER_BG, C_AMBER)) g->lfo_view = lv;
+    ui_tooltip(seg, "O LFO 2 é uma segunda onda lenta: ligue-a na aba Modulação escolhendo a fonte \"LFO 2\".");
+    const int p_rate = lv ? P_LFO2_RATE : P_LFO_RATE, p_shape = lv ? P_LFO2_SHAPE : P_LFO_SHAPE, p_sync = lv ? P_LFO2_SYNC : P_LFO_SYNC;
+    float hz = lfo_rate_hz(param_get(p_rate), param_geti(p_sync), param_get(P_BPM));
+    snprintf(t, sizeof t, hz < 1.0f ? "%.2f Hz" : "%.1f Hz", hz);
+    ui_led(c[2].x + cw - 74, c[2].y + 19, 3.5f, lfo_shape_at(param_geti(p_shape), (float)fmod(GetTime() * hz, 64.0), (int)(GetTime() * hz)) > 0, C_AMBER);
     ui_text_right(t, c[2].x + cw - 14, c[2].y + 12, 11, UI_REGULAR, C_TEXT2);
-    draw_lfo((Rectangle){c[2].x + 14, c[2].y + 36, cw - 28, 74});
-    ui_knob(c[2].x + cw * 0.3f, c[2].y + 152, 46, P_LFO_RATE, C_AMBER, "Velocidade");
-    ui_knob(c[2].x + cw * 0.7f, c[2].y + 152, 46, P_MODWHEEL, C_AMBER, "Roda mod.");
-    ui_tooltip((Rectangle){c[2].x + cw * 0.7f - 30, c[2].y + 124, 60, 76}, "Quantidade de vibrato (igual à roda de modulação de um teclado MIDI).");
+    draw_lfo((Rectangle){c[2].x + 14, c[2].y + 38, cw - 28, 50}, param_geti(p_shape), hz);
+    float dw = (cw - 38) / 2;
+    Rectangle dsh = {c[2].x + 14, c[2].y + 98, dw, 30}, dsy = {c[2].x + 24 + dw, c[2].y + 98, dw, 30};
+    static int shv, syv;
+    shv = param_geti(p_shape);
+    syv = param_geti(p_sync);
+    bool synced = syv > 0;
+    ui_knob(c[2].x + cw * (lv ? 0.5f : 0.3f), c[2].y + 172, 40, p_rate, synced ? C_TEXT3 : C_AMBER, synced ? "(no tempo)" : "Velocidade");
+    ui_tooltip((Rectangle){c[2].x + cw * (lv ? 0.5f : 0.3f) - 30, c[2].y + 146, 60, 70},
+               synced ? "Com o Tempo escolhido, a velocidade segue o BPM. Escolha Livre para usar este botão." : param_help(p_rate));
+    if (!lv) {
+        ui_knob(c[2].x + cw * 0.7f, c[2].y + 172, 40, P_MODWHEEL, C_AMBER, "Roda mod.");
+        ui_tooltip((Rectangle){c[2].x + cw * 0.7f - 30, c[2].y + 146, 60, 70}, "Quantidade de vibrato (igual à roda de modulação de um teclado MIDI).");
+    }
+    ui_tooltip(dsh, param_help(p_shape));
+    ui_tooltip(dsy, param_help(p_sync));
+    /* as listas por último: abrem por cima dos botões */
+    if (ui_dropdown(dsy, param_def(p_sync)->choices, &syv, DD_LFO_SYNC)) param_set(p_sync, (float)syv);
+    if (ui_dropdown(dsh, param_def(p_shape)->choices, &shv, DD_LFO_SHAPE)) param_set(p_shape, (float)shv);
 
     const int amp[4] = {P_ATTACK, P_DECAY, P_SUSTAIN, P_RELEASE};
     const int flt[4] = {P_FATTACK, P_FDECAY, P_FSUSTAIN, P_FRELEASE};
@@ -1541,7 +1590,7 @@ static void tab_modulation(Gui *g)
     float cols[4] = {area.x + 110, area.x + 330, area.x + 550, area.x + 790};
     const char *hdr[4] = {"FONTE", "VIA (multiplica)", "DESTINO", "QUANTIDADE"};
     for (int i = 0; i < 4; i++) ui_caption(hdr[i], cols[i], area.y + 66, C_TEXT2);
-    static const char *SRC = "Nenhuma;LFO;Env. filtro;Velocity;Roda mod.;Nível guitarra";
+    static const char *SRC = "Nenhuma;LFO;Env. filtro;Velocity;Roda mod.;Nível guitarra;LFO 2";
     static const char *DST = "Altura;Corte;Volume;Mistura OSC";
     static int vals[MOD_SLOTS][3];
     for (int i = 0; i < MOD_SLOTS; i++) {

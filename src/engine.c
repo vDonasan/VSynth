@@ -56,6 +56,7 @@ int engine_init(Engine *e, float sr)
 {
     memset(e, 0, sizeof *e);
     e->sr = sr;
+    e->host_beats = -1.0;
     evq_init(&e->q_ui);
     evq_init(&e->q_midi);
     evq_init(&e->q_gtr);
@@ -588,6 +589,14 @@ static void engine_process_inner(Engine *e, const float *in, int in_channels, fl
         e->synth.input_level = 0;
     }
 
+    /* LFOs no tempo presos à grade da DAW (a cada bloco: sem deriva) */
+    if (e->host_beats >= 0.0) {
+        int s1 = param_geti(P_LFO_SYNC), s2 = param_geti(P_LFO2_SYNC);
+        lfo_align(&e->synth.lfo[0], s1, e->host_beats);
+        lfo_align(&e->synth.lfo[1], s2, e->host_beats);
+        lfo_align(&e->direct.lfo[0], s1, e->host_beats);
+        lfo_align(&e->direct.lfo[1], s2, e->host_beats);
+    }
     /* 4. gera o som em pedaços pequenos (arpejador e metrônomo precisos) */
     float peak = atomic_load_explicit(&e->peak, memory_order_relaxed) * 0.9f;
     unsigned sp = atomic_load_explicit(&e->scope_pos, memory_order_relaxed);
@@ -595,6 +604,7 @@ static void engine_process_inner(Engine *e, const float *in, int in_channels, fl
         int n = frames - done < ENGINE_CHUNK ? frames - done : ENGINE_CHUNK;
         /* parâmetros suavizados a cada pedaço de 32 amostras: sem "zíper" */
         params_smooth_step(smooth);
+        e->synth.bpm = bpm;
         synth_load_params(&e->synth);
         const float master   = param_s(P_MASTER);
         const float blend    = param_s(P_GTR_BLEND);

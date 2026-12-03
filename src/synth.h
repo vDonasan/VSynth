@@ -28,6 +28,7 @@ typedef enum {
     MOD_VELOCITY,     /* 0..1 */
     MOD_MODWHEEL,     /* 0..1  CC1 do MIDI ou teclas U/I */
     MOD_INPUT_LEVEL,  /* 0..1  intensidade com que a guitarra está sendo tocada */
+    MOD_LFO2,         /* -1..1 (no fim: presets antigos guardam os números) */
     MOD_SRC_COUNT
 } ModSource;
 
@@ -48,6 +49,19 @@ typedef struct {
 
 typedef struct { float attack, decay, sustain, release; } AdsrParams;
 
+typedef enum { LFO_SINE, LFO_TRIANGLE, LFO_SAW, LFO_SQUARE, LFO_RANDOM, LFO_SHAPE_COUNT } LfoShape;
+typedef struct { float ph, sh; unsigned rnd; } Lfo;
+/* avança uma amostra e devolve -1..1 */
+float lfo_step(Lfo *l, LfoShape shape, float rate, float sr);
+/* Hz do LFO: livre (rate) ou no tempo do BPM (sync = índice de P_LFO_SYNC) */
+float lfo_rate_hz(float rate, int sync, float bpm);
+/* LFO no tempo: põe a fase de acordo com a posição da música (em tempos) */
+void  lfo_align(Lfo *l, int sync, double beats);
+
+#define UNI_MAX 7
+/* posição de cada cópia do uníssono, -1..1 (a 0 é a central) */
+float synth_unison_pos(int k, int n);
+
 typedef enum { ENV_IDLE, ENV_ATTACK, ENV_DECAY, ENV_SUSTAIN, ENV_RELEASE } EnvStage;
 typedef struct { EnvStage stage; float level; } Adsr;
 
@@ -58,7 +72,12 @@ typedef struct {
     float      cutoff;        /* Hz */
     float      resonance;     /* 0..0,98 */
     AdsrParams amp_env, filt_env;
-    float      lfo_rate;      /* Hz */
+    float      lfo_rate;      /* Hz (já com o tempo do BPM) */
+    LfoShape   lfo_shape;
+    float      lfo2_rate;
+    LfoShape   lfo2_shape;
+    int        uni_voices;    /* 1 = sem uníssono */
+    float      uni_cents;     /* desvio máximo das cópias */
     float      glide;         /* s – portamento das notas vindas da guitarra */
     float      volume;        /* 0..1 */
     float      mod_wheel;     /* 0..1 */
@@ -72,6 +91,7 @@ typedef struct {
     float    velocity;
     float    freq, target_freq;
     float    phase1, phase2;
+    float    uph1[UNI_MAX], uph2[UNI_MAX]; /* cópias do uníssono */
     float    ic1eq, ic2eq;    /* estado do filtro */
     Adsr     amp_env, filt_env;
     unsigned age;
@@ -87,7 +107,8 @@ typedef struct {
     float    sr;
     Patch    patch;
     Voice    voices[MAX_VOICES];
-    float    lfo_phase;
+    Lfo      lfo[2];
+    float    bpm;             /* para os LFOs no tempo (o engine atualiza) */
     float    pitch_bend;      /* semitons */
     int      sustain;         /* pedal de sustain (CC64 ou barra de espaço) */
     float    input_level;     /* nível da guitarra 0..1 (do detector) */

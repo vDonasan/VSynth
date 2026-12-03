@@ -130,6 +130,9 @@ typedef struct {
     FloatRing   rec_ring;
     FloatRing   rec_gtr_ring;  /* gravação para diagnóstico: entrada crua da guitarra + synth */
     atomic_bool rec_on;
+    /* plugin: posição da DAW em tempos no começo do bloco (os LFOs no tempo
+       do BPM ficam presos à grade da música); < 0 = parada/desconhecida */
+    double host_beats;
 } Engine;
 
 typedef enum { LAT_IDLE, LAT_NOISE, LAT_CLICK, LAT_LISTEN, LAT_DONE, LAT_FAIL } LatState;

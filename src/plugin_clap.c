@@ -371,6 +371,10 @@ static clap_process_status p_process(const clap_plugin_t *pl, const clap_process
 
     if (pr->transport && (pr->transport->flags & CLAP_TRANSPORT_HAS_TEMPO) && pr->transport->tempo > 0)
         param_set(P_BPM, (float)pr->transport->tempo);
+    p->e->host_beats = -1.0;
+    if (pr->transport && (pr->transport->flags & CLAP_TRANSPORT_HAS_BEATS_TIMELINE) &&
+        (pr->transport->flags & CLAP_TRANSPORT_IS_PLAYING))
+        p->e->host_beats = (double)pr->transport->song_pos_beats / (double)CLAP_BEATTIME_FACTOR;
 
     /* eventos no ponto exato do bloco em que chegaram */
     uint32_t nev = pr->in_events ? pr->in_events->size(pr->in_events) : 0, ei = 0, pos = 0;

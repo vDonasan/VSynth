@@ -1054,6 +1054,79 @@ static void test_denormals(void)
 
 static void synth_sink(void *user, const Event *e) { synth_handle_event((Synth *)user, e); }
 
+/* LFO no tempo, LFO 2 na matriz e uníssono */
+static float corr_at(const float *x, int n, int lag)
+{
+    double xy = 0, xx = 0, yy = 0;
+    for (int i = 0; i + lag < n; i++) { xy += x[i] * x[i + lag]; xx += x[i] * x[i]; yy += x[i + lag] * x[i + lag]; }
+    return (float)(xy / sqrt(xx * yy + 1e-12));
+}
+
+static void test_lfo_unison(void)
+{
+    printf("Teste 6e: LFO no tempo, LFO 2 e uníssono\n");
+    /* 120 BPM: 1/4 = 2 Hz, 1 compasso = 0,5 Hz, 1/8 tercina = 6 Hz */
+    float a = lfo_rate_hz(5, 5, 120), b = lfo_rate_hz(5, 3, 120), c = lfo_rate_hz(5, 9, 120), d = lfo_rate_hz(5, 0, 120);
+    int ok = fabsf(a - 2) < 1e-4f && fabsf(b - 0.5f) < 1e-4f && fabsf(c - 6) < 1e-3f && d == 5;
+    printf("  1/4 %.2f Hz, 1 comp. %.2f Hz, 1/8 tercina %.2f Hz, livre %.1f Hz %s\n", a, b, c, d, ok ? "ok" : "ERRO");
+    CHECK(ok, "velocidade do LFO no tempo errada");
+    Lfo l = {0};
+    lfo_align(&l, 5, 10.25); /* 1/4: um ciclo por tempo -> fase 0,25 */
+    ok = fabsf(l.ph - 0.25f) < 1e-4f;
+    printf("  fase presa à grade da DAW: %.3f (esperado 0,250) %s\n", l.ph, ok ? "ok" : "ERRO");
+    CHECK(ok, "LFO não acompanhou a posição da música");
+
+    /* LFO 2 quadrado em 1/4 a 120 BPM no volume: liga e desliga 2x por segundo */
+    params_init();
+    param_set(P_BPM, 120);
+    param_set(P_LFO2_SHAPE, LFO_SQUARE); param_set(P_LFO2_SYNC, 5);
+    param_set(P_MOD_SRC(4), MOD_LFO2); param_set(P_MOD_VIA(4), MOD_NONE);
+    param_set(P_MOD_DST(4), DST_AMP); param_set(P_MOD_AMT(4), 0.9f);
+    param_set(P_SUSTAIN, 1.0f);
+    params_smooth_snap();
+    static Synth s;
+    synth_init(&s, SR);
+    s.bpm = 120;
+    synth_load_params(&s);
+    Event e = {EV_NOTE_ON, SRC_KEYS, 57, 100, 0};
+    synth_handle_event(&s, &e);
+    static float buf[SR];
+    synth_render(&s, buf, SR);
+    float r[4];
+    for (int k = 0; k < 4; k++) { /* quartos de segundo: meio ciclo cada */
+        double acc = 0;
+        for (int i = k * SR / 4; i < (k + 1) * SR / 4; i++) acc += buf[i] * buf[i];
+        r[k] = (float)sqrt(acc / (SR / 4));
+    }
+    int alt = r[0] > 5 * r[1] && r[2] > 5 * r[1] && r[2] > 5 * r[3];
+    printf("  LFO 2 no volume (RMS por 1/4 s): %.3f %.3f %.3f %.3f %s\n", r[0], r[1], r[2], r[3], alt ? "ok" : "ERRO");
+    CHECK(alt, "LFO 2 não modulou o volume no tempo");
+
+    /* uníssono: 7 cópias desafinadas deixam de repetir o período, com volume parecido */
+    float rms[2], cor[2];
+    for (int u = 0; u < 2; u++) {
+        params_init();
+        param_set(P_OSC1_WAVE, WAVE_SAW); param_set(P_OSC_MIX, 0); param_set(P_CUTOFF, 8000);
+        param_set(P_SUSTAIN, 1.0f); param_set(P_MOD_AMT(0), 0); param_set(P_MOD_AMT(1), 0); param_set(P_MOD_AMT(2), 0);
+        param_set(P_UNI_VOICES, u ? 7 : 1); param_set(P_UNI_SPREAD, 0.5f);
+        params_smooth_snap();
+        synth_init(&s, SR);
+        synth_load_params(&s);
+        Event on = {EV_NOTE_ON, SRC_KEYS, 57, 100, 0}; /* 220 Hz */
+        synth_handle_event(&s, &on);
+        synth_render(&s, buf, SR);
+        double acc = 0;
+        for (int i = SR / 4; i < SR; i++) acc += buf[i] * buf[i];
+        rms[u] = (float)sqrt(acc / (SR * 3 / 4));
+        /* 200 ms depois: com as cópias girando, a forma já mudou */
+        cor[u] = corr_at(buf + SR / 4, SR / 2, (int)lroundf(SR / 220.0f * 44));
+    }
+    float db = 20 * log10f(rms[1] / rms[0]);
+    ok = cor[0] > 0.95f && cor[1] < 0.8f && fabsf(db) < 4.0f;
+    printf("  sem uníssono: repete %.2f; 7 cópias: repete %.2f, volume %+.1f dB %s\n", cor[0], cor[1], db, ok ? "ok" : "ERRO");
+    CHECK(ok, "uníssono não espalhou ou mudou demais o volume");
+}
+
 static void test_arp(void)
 {
     printf("Teste 6: arpejador no tempo certo\n");
@@ -1648,6 +1721,7 @@ int main(void)
     test_guitar_fx();
     test_gain_and_bends();
     test_limiter();
+    test_lfo_unison();
     test_smoothing();
     test_denormals();
     test_arp();

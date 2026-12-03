@@ -8,7 +8,9 @@
 #include <strings.h>
 
 #define WAVES   "Seno;Serra;Quadrada;Triângulo"
-#define MSRC    "Nenhuma;LFO;Env. filtro;Velocity;Roda mod.;Nível guitarra"
+#define MSRC    "Nenhuma;LFO;Env. filtro;Velocity;Roda mod.;Nível guitarra;LFO 2"
+#define LFOSYNC "Livre;4 comp.;2 comp.;1 comp.;1/2;1/4;1/8;1/16;1/4 tercina;1/8 tercina"
+#define LFOSHAPE "Seno;Triângulo;Serra;Quadrada;Aleatório"
 #define MDST    "Altura;Corte;Volume;Mistura OSC"
 
 static const ParamDef DEFS[P_COUNT] = {
@@ -32,8 +34,8 @@ static const ParamDef DEFS[P_COUNT] = {
     [P_SYNTH_LEVEL] = {"nivel_synth", "Nível synth", 0, 1, 0.5f, K_LIN, "%", NULL, 0},
 
 #define MOD(i, s, v, d, a)                                                              \
-    [P_MOD##i##_SRC] = {"mod" #i "_fonte", "Fonte", 0, 5, s, K_CHOICE, "", MSRC, 0},    \
-    [P_MOD##i##_VIA] = {"mod" #i "_via", "Via", 0, 5, v, K_CHOICE, "", MSRC, 0},        \
+    [P_MOD##i##_SRC] = {"mod" #i "_fonte", "Fonte", 0, 6, s, K_CHOICE, "", MSRC, 0},    \
+    [P_MOD##i##_VIA] = {"mod" #i "_via", "Via", 0, 6, v, K_CHOICE, "", MSRC, 0},        \
     [P_MOD##i##_DST] = {"mod" #i "_destino", "Destino", 0, 3, d, K_CHOICE, "", MDST, 0}, \
     [P_MOD##i##_AMT] = {"mod" #i "_quantidade", "Quantidade", -6, 6, a, K_LIN, "", NULL, 0}
     MOD(0, 2, 0, 1, 3.0f),  /* env. filtro -> corte */
@@ -131,6 +133,13 @@ static const ParamDef DEFS[P_COUNT] = {
     [P_GFX_REV_ON]     = {"gfx_reverb_ligado", "Reverb da guitarra", 0, 1, 0, K_BOOL, "", NULL, 0},
     [P_GFX_REV_SIZE]   = {"gfx_reverb_sala", "Tamanho", 0, 1, 0.6f, K_LIN, "%", NULL, 0},
     [P_GFX_REV_MIX]    = {"gfx_reverb_mix", "Mix", 0, 1, 0.25f, K_LIN, "%", NULL, 0},
+    [P_LFO_SYNC]    = {"lfo_sync", "Tempo", 0, 9, 0, K_CHOICE, "", LFOSYNC, 0},
+    [P_LFO_SHAPE]   = {"lfo_forma", "Forma", 0, 4, 0, K_CHOICE, "", LFOSHAPE, 0},
+    [P_LFO2_RATE]   = {"lfo2_velocidade", "LFO 2", 0.05f, 20, 0.3f, K_LOG, "Hz", NULL, 0},
+    [P_LFO2_SHAPE]  = {"lfo2_forma", "Forma", 0, 4, 1, K_CHOICE, "", LFOSHAPE, 0},
+    [P_LFO2_SYNC]   = {"lfo2_sync", "Tempo", 0, 9, 0, K_CHOICE, "", LFOSYNC, 0},
+    [P_UNI_VOICES]  = {"unissono_vozes", "Uníssono", 1, 7, 1, K_INT, "", NULL, 0},
+    [P_UNI_SPREAD]  = {"unissono_espalhar", "Espalhar", 0, 1, 0.35f, K_LIN, "%", NULL, 0},
 };
 
 /* Os valores ficam num ParamSet. O app usa um só (o padrão); o plugin tem
@@ -458,6 +467,13 @@ static const char *HELP[P_COUNT] = {
     [P_GFX_REV_ON]   = "Liga o reverb da guitarra.",
     [P_GFX_REV_SIZE] = "Tamanho da sala. Mais = cauda mais longa.",
     [P_GFX_REV_MIX]  = "Quanto de ambiente entra no som da guitarra.",
+    [P_LFO_SYNC]     = "Velocidade do LFO seguindo o BPM (1 comp. = um compasso de 4 tempos), ou Livre para usar Hz.",
+    [P_LFO_SHAPE]    = "Forma da onda do LFO. Quadrada liga e desliga; Aleatório sorteia um valor a cada ciclo.",
+    [P_LFO2_RATE]    = "Velocidade do segundo LFO. Ligue-o na aba Modulação escolhendo a fonte \"LFO 2\".",
+    [P_LFO2_SHAPE]   = "Forma da onda do LFO 2. Quadrada liga e desliga; Aleatório sorteia um valor a cada ciclo.",
+    [P_LFO2_SYNC]    = "Velocidade do LFO 2 seguindo o BPM, ou Livre para usar Hz.",
+    [P_UNI_VOICES]   = "Cópias desafinadas de cada nota. 7 com serra = supersaw. Mais cópias gastam mais processador.",
+    [P_UNI_SPREAD]   = "Quanto as cópias do uníssono se desafinam entre si (até meio semitom).",
 };
 #undef MOD_HELP
 
@@ -495,8 +511,8 @@ static const struct { const char *name; int cat; const char *desc, *data; } FACT
      "ataque=0.03;sustentacao=0.85;release=0.4;glide=0.08;roda_mod=0.5;lfo_velocidade=5.8;"
      "phaser_ligado=1;phaser_vel=0.25;phaser_mix=0.5;delay_ligado=1;delay_sync=1;"
      "delay_repeticoes=0.3;delay_mix=0.2;reverb_mix=0.3"},
-    {"Lead supersaw", 1, "Duas serras bem desafinadas, chorus e delay: lead largo de trance",
-     "osc1_onda=1;osc2_onda=1;osc2_desafinacao=0.3;osc_mix=0.5;corte=3200;ressonancia=0.2;ataque=0.01;"
+    {"Lead supersaw", 1, "Sete serras em uníssono, chorus e delay: lead largo de trance",
+     "osc1_onda=1;osc2_onda=1;osc2_desafinacao=0.1;osc_mix=0.5;unissono_vozes=7;unissono_espalhar=0.45;corte=3200;ressonancia=0.2;ataque=0.01;"
      "sustentacao=0.9;release=0.35;glide=0.03;chorus_ligado=1;chorus_vel=0.6;chorus_prof=0.8;chorus_mix=0.6;"
      "delay_ligado=1;delay_sync=3;delay_repeticoes=0.4;delay_mix=0.25;reverb_mix=0.3"},
     {"Lead quadrado vintage", 1, "Quadrada com filtro ressonante e vibrato lento, estilo anos 70",
@@ -523,6 +539,11 @@ static const struct { const char *name; int cat; const char *desc, *data; } FACT
      "decaimento=2;sustentacao=0.85;release=3;filtro_ataque=2;filtro_decaimento=2.5;filtro_sustentacao=0.4;"
      "mod0_quantidade=2.5;mod1_quantidade=0;chorus_ligado=1;chorus_vel=0.3;chorus_prof=0.8;chorus_mix=0.7;"
      "reverb_sala=0.85;reverb_mix=0.4"},
+    {"Pad picotado", 2, "Supersaw cortado em semicolcheias pelo LFO 2, no tempo do BPM: o gate de trance",
+     "osc1_onda=1;osc2_onda=1;osc2_desafinacao=0.08;osc_mix=0.5;unissono_vozes=7;unissono_espalhar=0.4;"
+     "corte=2400;ressonancia=0.15;ataque=0.02;sustentacao=1;release=0.6;mod0_quantidade=0;mod1_quantidade=0;"
+     "mod4_fonte=6;mod4_via=0;mod4_destino=2;mod4_quantidade=0.95;lfo2_forma=3;lfo2_sync=7;"
+     "delay_ligado=1;delay_sync=3;delay_repeticoes=0.3;delay_mix=0.2;reverb_sala=0.8;reverb_mix=0.35"},
     {"Drone escuro", 2, "Tapete grave e lento que pulsa com o LFO, para trilhas",
      "osc1_onda=1;osc2_onda=2;osc2_desafinacao=-12;osc_mix=0.45;corte=350;ressonancia=0.5;ataque=2;"
      "sustentacao=1;release=4;mod0_quantidade=0;mod2_fonte=1;mod2_via=0;mod2_destino=1;mod2_quantidade=1.2;"
@@ -543,6 +564,11 @@ static const struct { const char *name; int cat; const char *desc, *data; } FACT
      "osc1_onda=1;osc2_onda=1;osc2_desafinacao=0.18;osc_mix=0.5;corte=420;ressonancia=0.3;ataque=0.005;"
      "sustentacao=1;release=0.15;mod0_quantidade=0.5;mod1_quantidade=0;glide=0.03;"
      "dist_ligada=1;dist_drive=10;dist_tom=2500;dist_mix=0.5;reverb_ligado=0;gtr_oitava=-1"},
+    {"Baixo wobble", 3, "Filtro que abre e fecha no tempo do BPM (colcheias): grave de dubstep",
+     "osc1_onda=1;osc2_onda=2;osc2_desafinacao=-12;osc_mix=0.4;corte=220;ressonancia=0.55;ataque=0.005;"
+     "sustentacao=1;release=0.12;mod0_quantidade=0;mod1_quantidade=0;mod2_fonte=1;mod2_via=0;mod2_destino=1;"
+     "mod2_quantidade=3;lfo_sync=6;lfo_forma=1;unissono_vozes=3;unissono_espalhar=0.25;glide=0.03;"
+     "dist_ligada=1;dist_drive=6;dist_tom=3000;dist_mix=0.4;reverb_ligado=0;gtr_oitava=-1"},
     {"Baixo pluck", 3, "Ataque estalado que some rápido, bom para linhas de baixo",
      "osc1_onda=2;osc2_onda=0;osc2_desafinacao=-12;osc_mix=0.4;corte=260;ressonancia=0.4;ataque=0.001;"
      "decaimento=0.35;sustentacao=0.25;release=0.1;filtro_decaimento=0.1;filtro_sustentacao=0;mod0_quantidade=4;"

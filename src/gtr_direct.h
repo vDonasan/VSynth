@@ -58,7 +58,9 @@ typedef struct {
     float sq_lp;              /* quadrada suavizada (menos aliasing) */
     float synced;             /* 0..1: osciladores medidos liberados (nota confirmada) */
     /* síntese */
-    float ph1, ph2, lfo_ph;
+    float ph1, ph2;
+    Lfo   lfo[2];
+    float uph1[UNI_MAX], uph2[UNI_MAX]; /* cópias do uníssono (soltas) */
     float ic1, ic2;
     Adsr  aenv, fenv;
     float velocity;
