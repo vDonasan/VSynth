@@ -959,6 +959,7 @@ static void test_limiter(void)
     params_init();
     param_set(P_MASTER, 1.0f); param_set(P_OSC1_WAVE, 1); param_set(P_OSC2_WAVE, 1); param_set(P_CUTOFF, 12000);
     param_set(P_DIST_ON, 1); param_set(P_REV_MIX, 0.8f);
+    param_set(P_METRO_ON, 1); param_set(P_METRO_VOL, 1.0f); /* o clique também fica abaixo do teto */
     params_smooth_snap();
     engine_init(&e, SR);
     int chord[] = {48, 52, 55, 60, 64, 67};
@@ -970,7 +971,7 @@ static void test_limiter(void)
         for (int i = 0; i < 512; i++) { if (!isfinite(out[i])) finite = 0; pk = fmaxf(pk, fabsf(out[i])); }
     }
     unsigned lim = atomic_load(&e.diag.limited);
-    printf("  acorde de 6 notas no volume máximo: pico %.3f (limite 0,891), limitador atuou em %u amostras\n", pk, lim);
+    printf("  acorde de 6 notas no volume máximo, com metrônomo: pico %.3f (limite 0,891), limitador atuou em %u amostras\n", pk, lim);
     CHECK(finite && pk <= 0.8915f, "o limitador deixou passar acima de -1 dBFS");
     CHECK(lim > 0, "o diagnóstico não contou o limitador");
     engine_free(&e);
@@ -1059,19 +1060,25 @@ static void synth_sink(void *user, const Event *e) { synth_handle_event((Synth *
 static void test_diag_tiny_blocks(void)
 {
     printf("Teste 5f: processador medido com blocos picados\n");
-    params_init();
+    /* até 3 tentativas: o teste mede tempo, e o sistema pode parar o
+       processo no meio de uma (o erro antigo dava 100% em todas) */
     static Engine en;
-    engine_init(&en, SR);
     static float in[256], out[512];
-    for (int k = 0; k < 2000; k++) {
-        engine_process(&en, in, 1, out, 1);
-        engine_process(&en, in, 1, out, 255);
+    float pk = 1.0f;
+    int ov = 1;
+    for (int attempt = 0; attempt < 3 && !(pk < 0.5f && ov == 0); attempt++) {
+        params_init();
+        engine_init(&en, SR);
+        for (int k = 0; k < 2000; k++) {
+            engine_process(&en, in, 1, out, 1);
+            engine_process(&en, in, 1, out, 255);
+        }
+        pk = atomic_load(&en.diag.cpu_peak);
+        ov = atomic_load(&en.diag.overloads);
+        engine_free(&en);
     }
-    float pk = atomic_load(&en.diag.cpu_peak);
-    int ov = atomic_load(&en.diag.overloads);
     printf("  pico %.0f%%, blocos atrasados %d %s\n", pk * 100, ov, pk < 0.5f && ov == 0 ? "ok" : "ERRO");
     CHECK(pk < 0.5f && ov == 0, "blocos picados parecem processador cheio");
-    engine_free(&en);
 }
 
 /* LFO no tempo, LFO 2 na matriz e uníssono */

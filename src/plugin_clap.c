@@ -36,7 +36,7 @@
 #define UI_H_DEFAULT 800
 
 #ifndef VSYNTH_VERSION
-#define VSYNTH_VERSION "2.0.0"
+#define VSYNTH_VERSION "2.1.0"
 #endif
 
 /* ------------------------------------------------------------------ */
@@ -70,7 +70,7 @@ static const char *module_of(const char *key)
     static const struct { const char *pre, *mod; } M[] = {
         {"gfx_", "Efeitos da guitarra"}, {"osc", "Osciladores"}, {"corte", "Filtro"}, {"ressonancia", "Filtro"}, {"filtro_", "Filtro"},
         {"ataque", "Envelope"}, {"decaimento", "Envelope"}, {"sustentacao", "Envelope"}, {"release", "Envelope"},
-        {"lfo", "LFO"}, {"roda_mod", "LFO"}, {"mod", "Modulação"}, {"glide", "Osciladores"},
+        {"lfo", "LFO"}, {"roda_mod", "LFO"}, {"unissono", "Osciladores"}, {"mod", "Modulação"}, {"glide", "Osciladores"},
         {"nivel_synth", "Geral"}, {"entrada", "Guitarra"}, {"gtr_", "Guitarra"},
         {"dist_", "Distorção"}, {"chorus_", "Chorus"}, {"phaser_", "Phaser"}, {"delay_", "Delay"},
         {"reverb_", "Reverb"}, {"arp_", "Arpejador"}, {"harm_", "Harmonizador"}, {"midi_saida", "Saída MIDI"},

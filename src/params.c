@@ -370,7 +370,7 @@ int preset_load(const char *path)
 
 /* Dicas que aparecem ao parar o mouse em cima de um controle */
 #define MOD_HELP(i)                                                                                      \
-    [P_MOD##i##_SRC] = "De onde vem o movimento: LFO, envelope do filtro, força da nota, roda de mod. ou volume da guitarra.", \
+    [P_MOD##i##_SRC] = "De onde vem o movimento: LFO, LFO 2, envelope do filtro, força da nota, roda de mod. ou volume da guitarra.", \
     [P_MOD##i##_VIA] = "Opcional: um segundo sinal que controla quanto da modulação passa (ex.: vibrato só com a roda).", \
     [P_MOD##i##_DST] = "O que vai ser mexido: altura, corte do filtro, volume ou mistura dos osciladores.", \
     [P_MOD##i##_AMT] = "Quanto modular. Negativo inverte o sentido."

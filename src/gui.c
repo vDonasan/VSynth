@@ -1027,11 +1027,13 @@ static void input_guitar(Gui *g, Rectangle p)
                 snprintf(msg, sizeof msg, tr("Calibração: gate em %.0f dB (ruído de %.0f dB). Não ouvi notas, então o Ganho ficou como estava."),
                          gate_now, g->calib_noise);
             } else {
-                float lin = powf(10.0f, pk / 20.0f), gain = 0.35f / fmaxf(lin, 1e-4f);
-                gain = clampf(gain, 0.25f, 16.0f);
+                float lin = powf(10.0f, pk / 20.0f), want = 0.35f / fmaxf(lin, 1e-4f);
+                float gain = clampf(want, 0.25f, 16.0f);
                 param_set(P_GTR_GAIN, gain);
                 if (pk > -1.0f)
                     snprintf(msg, sizeof msg, tr("Calibração: a guitarra chega saturada da interface (pico %.0f dB). Baixe o ganho na interface e calibre de novo."), pk);
+                else if (want > 16.0f) /* nem o ganho máximo chega lá */
+                    snprintf(msg, sizeof msg, tr("Calibração: a guitarra chega muito baixa (palhetada forte em %.0f dB). Ganho no máximo (16x), mas os pedais vão ter pouco sinal: suba o ganho na interface e calibre de novo."), pk);
                 else
                     snprintf(msg, sizeof msg, tr("Calibração: gate em %.0f dB, palhetada forte em %.0f dB, Ganho ajustado para %.1fx."), gate_now, pk, gain);
             }

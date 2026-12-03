@@ -164,9 +164,11 @@ void engine_diag_reset(Engine *e)
     atomic_store(&d->in_clips, 0);
     atomic_store(&d->limited, 0);
     atomic_fetch_add(&d->resets, 1);
-    d->t0 = 0;
-    d->bridge_base = 0;
-    d->bridge_base = engine_bridge_faults(e);
+    /* a interface chama isto com o áudio rodando: o que só a thread de áudio
+       mexe (o relógio da conta de picotes) ela mesma zera, ao ver o pedido */
+    const EngineAudio *a = e->audio;
+    atomic_store(&d->bridge_base, a && a->split ? a->drift.underruns + a->drift.overruns : 0u);
+    atomic_store(&d->reset_req, 1);
 }
 
 /* Chamada de áudio do app. O sistema entrega em rajadas (várias chamadas
@@ -185,6 +187,7 @@ static void diag_callback(Engine *e, int frames)
         d->warm_until = 0;
         engine_diag_reset(e); /* começa a contar com o áudio já estável */
     }
+    if (atomic_exchange_explicit(&d->reset_req, 0, memory_order_acq_rel)) d->t0 = 0;
     if (d->t0 == 0) {
         d->t0 = d->win_start = t;
         d->frames_total = 0;
@@ -683,12 +686,16 @@ static void engine_process_inner(Engine *e, const float *in, int in_channels, fl
             }
         }
         looper_process(&e->looper, e->l, e->r, n, loop_vol);
+        /* o clique do metrônomo à parte: entra no limitador junto (senão
+           passava do teto), mas não vai para a gravação */
+        float ckl[ENGINE_CHUNK] = {0}, ckr[ENGINE_CHUNK] = {0};
+        metronome(e, ckl, ckr, n, bpm, master);
         for (int i = 0; i < n; i++) {
             float l = e->l[i] * master, r = e->r[i] * master;
             /* limitador: nada passa de -1 dBFS (as somas de reverb, delay e
                arpejo batiam no teto e distorciam); abaixo disso, intocado.
                Reduz na hora e solta devagar (~120 ms). */
-            float pk = fmaxf(fabsf(l), fabsf(r));
+            float pk = fmaxf(fabsf(l + ckl[i]), fabsf(r + ckr[i]));
             if (pk > LIM_THRESH) {
                 float want = LIM_THRESH / pk;
                 if (want < e->lim_gain) e->lim_gain = want;
@@ -696,15 +703,16 @@ static void engine_process_inner(Engine *e, const float *in, int in_channels, fl
             if (e->lim_gain < 1.0f) {
                 l *= e->lim_gain;
                 r *= e->lim_gain;
+                ckl[i] *= e->lim_gain;
+                ckr[i] *= e->lim_gain;
                 atomic_fetch_add_explicit(&e->diag.limited, 1, memory_order_relaxed);
                 e->lim_gain += (1.0f - e->lim_gain) * e->lim_rel;
                 if (e->lim_gain > 0.9999f) e->lim_gain = 1.0f;
             }
             if (recording) { fring_push(&e->rec_ring, l); fring_push(&e->rec_ring, r); }
-            e->l[i] = l;
-            e->r[i] = r;
+            e->l[i] = l + ckl[i];
+            e->r[i] = r + ckr[i];
         }
-        metronome(e, e->l, e->r, n, bpm, master);
         for (int i = 0; i < n; i++) {
             float l = e->l[i], r = e->r[i];
             l = l > 1 ? 1 : (l < -1 ? -1 : l);
@@ -989,8 +997,8 @@ unsigned engine_bridge_faults(const Engine *e)
 {
     const EngineAudio *a = e->audio;
     if (!a || !a->split) return 0;
-    unsigned n = a->drift.underruns + a->drift.overruns;
-    return n >= e->diag.bridge_base ? n - e->diag.bridge_base : n;
+    unsigned n = a->drift.underruns + a->drift.overruns, base = atomic_load(&e->diag.bridge_base);
+    return n >= base ? n - base : n;
 }
 
 void engine_close(Engine *e)

@@ -51,7 +51,8 @@ typedef struct {
     double           win_start, win_min, prev_min; /* menor atraso em janelas de 0,5 s */
     int              gaps_on;    /* contar atrasos de chamada (só com aparelho aberto pelo app) */
     double           warm_until; /* logo depois de abrir o aparelho, não conta (o áudio está se acomodando) */
-    unsigned         bridge_base;/* falhas da ponte até o último zerar */
+    atomic_uint      bridge_base;/* falhas da ponte até o último zerar */
+    atomic_int       reset_req;  /* zerar pedido pela interface (a thread de áudio zera o relógio) */
     double acc_time;   /* tempo de processamento acumulado (trechos >= 64 amostras) */
     int    acc_frames;
 } EngineDiag;

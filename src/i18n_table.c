@@ -144,7 +144,7 @@ const I18nPair I18N_EN[] = {
     {"DESLIGADO", "OFF"},
     {"DESTINO", "DESTINATION"},
     {"Da palhetada ao som: ~%.0f a %.0f ms (+ 12 a 17 ms para reconhecer a nota)", "From pick to sound: ~%.0f to %.0f ms (+ 12 to 17 ms to recognize the note)"},
-    {"De onde vem o movimento: LFO, envelope do filtro, força da nota, roda de mod. ou volume da guitarra.", "Where the movement comes from: LFO, filter envelope, note velocity, mod wheel or guitar level."},
+    {"De onde vem o movimento: LFO, LFO 2, envelope do filtro, força da nota, roda de mod. ou volume da guitarra.", "Where the movement comes from: LFO, LFO 2, filter envelope, note velocity, mod wheel or guitar level."},
     {"Decai.", "Decay"},
     {"Decaimento", "Decay"},
     {"Delay: repete o som. Com uma divisão escolhida, as repetições seguem o BPM.", "Delay: repeats the sound. With a division chosen, the repeats follow the BPM."},
@@ -759,5 +759,6 @@ const I18nPair I18N_EN[] = {
     {"Acordes", "Chords"},
     {"Modo acordes (experimental): como Notas, e quando 2 ou 3 notas soam juntas o synth toca o acorde, uns 90 ms depois da palhetada.", "Chords mode (experimental): like Notes, and when 2 or 3 notes ring together the synth plays the chord, about 90 ms after the pick."},
     {"Acordes (experimental): como Notas, e quando 2 ou 3 notas soam juntas o synth toca o acorde inteiro, uns 90 ms depois da palhetada. Bends não são seguidos no acorde; uma nota só volta ao normal.", "Chords (experimental): like Notes, and when 2 or 3 notes ring together the synth plays the whole chord, about 90 ms after the pick. Bends are not followed in a chord; a single note goes back to normal."},
+    {"Calibração: a guitarra chega muito baixa (palhetada forte em %.0f dB). Ganho no máximo (16x), mas os pedais vão ter pouco sinal: suba o ganho na interface e calibre de novo.", "Calibration: the guitar arrives very low (strong pick at %.0f dB). Gain is at maximum (16x), but the pedals will get little signal: raise the gain on the interface and calibrate again."},
 };
 const int I18N_EN_COUNT = (int)(sizeof I18N_EN / sizeof I18N_EN[0]);
