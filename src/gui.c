@@ -26,6 +26,10 @@
 #include "pitch.h"
 #include "recorder.h"
 #include "ui.h"
+#include "version.h"
+#ifndef GUI_PLUGIN
+#include "update.h"
+#endif
 
 #define PRESET_DIR "presets"
 #define SETTINGS_FILE "configuracoes.ini"
@@ -125,6 +129,10 @@ typedef struct Gui {
 
     /* calibração do gate */
     int    lfo_view;      /* aba Som: 0 = LFO 1, 1 = LFO 2 */
+    int    upd_auto;      /* procura versão nova ao abrir */
+    int    upd_user;      /* a pessoa pediu (mostra erros e "já é a última") */
+    int    upd_seen;      /* último estado da atualização já avisado */
+    int    relaunch;      /* fechar e abrir a versão nova */
     int    calibrating;   /* 1: medindo o ruído; 2: medindo as palhetadas (na thread de áudio) */
     float  calib_noise;
     double calib_start;
@@ -404,6 +412,7 @@ static void save_settings(Gui *g)
     fprintf(f, "preset_indice = %d\n", g->preset_active);
     fprintf(f, "aba = %d\n", g->tab);
     fprintf(f, "idioma = %s\n", i18n_code(i18n_get()));
+    fprintf(f, "procurar_atualizacoes = %d\n", g->upd_auto);
     fprintf(f, "\n# Som atual e ajustes (mesmo formato dos presets)\n");
     params_write_all(f);
     fclose(f);
@@ -436,6 +445,7 @@ static void load_settings(Gui *g)
         else if (!strcmp(k, "preset_indice")) g->preset_active = atoi(v);
         else if (!strcmp(k, "aba"))           g->tab = atoi(v) % 7;
         else if (!strcmp(k, "idioma"))        { if ((idx = i18n_parse(v)) >= 0) i18n_set(idx); }
+        else if (!strcmp(k, "procurar_atualizacoes")) g->upd_auto = atoi(v) != 0;
         else params_read_line(k, v);
     }
     fclose(f);
@@ -2375,6 +2385,64 @@ static void draw_tabs(Gui *g)
     }
 }
 
+#ifndef GUI_PLUGIN
+/* Atualização na barra de baixo: o que está acontecendo e o botão da vez.
+   Devolve 1 se ocupou o lado direito da barra. */
+static int draw_update_status(Gui *g, float y)
+{
+    UpdState st = update_state();
+    char t[300];
+    Rectangle b = {UI_W - 112, UI_H - 25, 100, 22};
+    if ((int)st != g->upd_seen) { /* avisos que só aparecem uma vez */
+        g->upd_seen = (int)st;
+        if (st == UPD_LATEST && g->upd_user) {
+            snprintf(t, sizeof t, tr("Você já tem a última versão (%s)."), update_current());
+            set_status(g, t);
+            g->upd_user = 0;
+        } else if (st == UPD_READY) {
+            int pd = update_plugins_done(), ps = update_plugins_skipped();
+            if (ps) snprintf(t, sizeof t, tr("Versão %s instalada (e %d plugin(s); %d não deu para trocar, com a DAW aberta ou sem permissão: pegue-os na página da versão). Reinicie para usar."), update_latest(), pd, ps);
+            else if (pd) snprintf(t, sizeof t, tr("Versão %s instalada, com %d plugin(s). Reinicie para usar (a DAW também)."), update_latest(), pd);
+            else snprintf(t, sizeof t, tr("Versão %s instalada. Reinicie para usar."), update_latest());
+            set_status(g, t);
+        }
+    }
+    switch (st) {
+    case UPD_AVAILABLE:
+        snprintf(t, sizeof t, tr("Versão nova: %s"), update_latest());
+        ui_text_right(t, b.x - 10, y, 11.5f, UI_SEMIBOLD, C_CYAN_HI);
+        ui_tooltip(b, "Baixa a versão nova, troca o programa (e os plugins instalados) e pede para reiniciar. Presets e ajustes ficam.");
+        if (ui_button(b, "Atualizar", UI_BTN_CYAN)) {
+            g->upd_user = 1;
+            update_install();
+        }
+        return 1;
+    case UPD_DOWNLOADING:
+        snprintf(t, sizeof t, tr("Baixando a versão %s... %.0f%%"), update_latest(), update_progress() * 100.0f);
+        ui_text_right(t, UI_W - 16, y, 11.5f, UI_REGULAR, C_CYAN_HI);
+        return 1;
+    case UPD_INSTALLING:
+        snprintf(t, sizeof t, tr("Instalando a versão %s..."), update_latest());
+        ui_text_right(t, UI_W - 16, y, 11.5f, UI_REGULAR, C_CYAN_HI);
+        return 1;
+    case UPD_READY:
+        snprintf(t, sizeof t, tr("Versão %s instalada"), update_latest());
+        ui_text_right(t, b.x - 10, y, 11.5f, UI_SEMIBOLD, C_GREEN);
+        ui_tooltip(b, "Fecha e abre a versão nova (as configurações são gravadas antes).");
+        if (ui_button(b, "Reiniciar", UI_BTN_CYAN)) g->relaunch = 1;
+        return 1;
+    case UPD_ERROR:
+        if (!g->upd_user) return 0; /* procura automática sem internet: em silêncio */
+        ui_text_right(tr(update_error()), b.x - 10, y, 11.5f, UI_REGULAR, C_RED);
+        ui_tooltip(b, "Abre a página da versão no navegador, para baixar à mão.");
+        if (ui_button(b, "Abrir página", UI_BTN_NORMAL)) update_open_url(update_page());
+        return 1;
+    default:
+        return 0;
+    }
+}
+#endif
+
 static void draw_status_bar(Gui *g)
 {
     DrawRectangle(0, UI_H - 28, UI_W, 28, C_BAR);
@@ -2382,6 +2450,9 @@ static void draw_status_bar(Gui *g)
     float y = UI_H - 21;
     if (GetTime() - g->status_time < 8 && g->status[0]) {
         ui_text(g->status, 16, y, 11.5f, UI_REGULAR, C_TEXT);
+#ifndef GUI_PLUGIN
+        draw_update_status(g, y); /* a oferta de atualização fica à direita */
+#endif
         return;
     }
     char t[200];
@@ -2400,8 +2471,26 @@ static void draw_status_bar(Gui *g)
         snprintf(t, sizeof t, tr("Saída MIDI: %.40s"), midi_out_open_name());
         ui_text(t, x, y, 11.5f, UI_REGULAR, C_TEXT2);
     }
-    ui_text_right(ui_learn() ? "MIDI LEARN ATIVO" : "F1 tela cheia · Espaço sustain · Enter looper", UI_W - 16, y, 11.5f,
+#ifndef GUI_PLUGIN
+    if (draw_update_status(g, y)) return;
+#endif
+    ui_text_right(ui_learn() ? "MIDI LEARN ATIVO" : "F1 tela cheia · Espaço sustain · Enter looper", UI_W - 70, y, 11.5f,
                   ui_learn() ? UI_SEMIBOLD : UI_REGULAR, ui_learn() ? C_AMBER : C_TEXT2);
+#ifndef GUI_PLUGIN
+    /* a versão, no canto: clicar procura uma nova */
+    Rectangle vr = {UI_W - 62, UI_H - 26, 52, 24};
+    char vt[24];
+    snprintf(vt, sizeof vt, "v%s", update_current());
+    bool hov = ui_hover(vr);
+    ui_text_right(vt, UI_W - 14, y, 11.5f, hov ? UI_SEMIBOLD : UI_REGULAR, hov ? C_TEXT : C_TEXT3);
+    ui_tooltip(vr, update_state() == UPD_OFF ? "Versão deste programa." : "Versão deste programa. Clique para procurar uma nova.");
+    if (ui_clicked(vr) && update_state() != UPD_OFF) {
+        g->upd_user = 1;
+        g->upd_seen = -1;
+        update_check();
+        set_status(g, "Procurando versão nova...");
+    }
+#endif
 }
 
 /* Um quadro da interface: o app chama no seu laço; o plugin, a cada
@@ -2518,7 +2607,12 @@ int gui_run(Engine *e, const GuiOptions *opt)
     i18n_set(i18n_system_default()); /* até configuracoes.ini dizer outro */
     build_device_lists(g);
     build_preset_list(g);
+    g->upd_auto = 1;
+    g->upd_seen = -1;
     if (!(opt && opt->no_settings)) load_settings(g);
+    update_init(VSYNTH_VERSION);
+    /* capturas e testes: nada de rede (a não ser testando a própria atualização) */
+    if (g->upd_auto && (!(opt && (opt->screenshot || opt->no_settings)) || getenv("VSYNTH_VERSAO_TESTE"))) update_check();
     if (opt && opt->start_preset >= 0 && opt->start_preset < factory_preset_count()) {
         factory_preset_apply(opt->start_preset);
         g->preset_active = opt->start_preset;
@@ -2535,7 +2629,7 @@ int gui_run(Engine *e, const GuiOptions *opt)
     if (!g->status[0]) set_status(g, "Pronto! Toque pelo teclado do computador, pelo piano ou escolha outra entrada.");
 
     int frame = 0;
-    while (!WindowShouldClose()) {
+    while (!WindowShouldClose() && !g->relaunch) {
         gui_frame(g);
         frame++;
         if (opt && opt->screenshot && frame == opt->screenshot_frame) ui_screenshot(opt->screenshot);
@@ -2546,7 +2640,7 @@ int gui_run(Engine *e, const GuiOptions *opt)
     if (!(opt && opt->no_settings)) save_settings(g);
     ui_shutdown();
     CloseWindow();
-    return 0;
+    return g->relaunch ? GUI_RELAUNCH : 0;
 }
 #endif
 

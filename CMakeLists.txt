@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.16)
 project(sintetizador C)
 
+# a versão vem de src/version.h (a mesma que o app e o plugin mostram)
+file(STRINGS ${CMAKE_SOURCE_DIR}/src/version.h VSYNTH_VERSION_LINE REGEX "define VSYNTH_VERSION ")
+string(REGEX REPLACE ".*\"([0-9.]+)\".*" "\\1" VSYNTH_VERSION "${VSYNTH_VERSION_LINE}")
+
 option(SYNTH_PLUGIN "Compilar o plugin CLAP (REAPER, Bitwig...)" ON)
 option(SYNTH_VST3 "Compilar também o plugin VST3 (precisa de C++)" ON)
 # as linguagens do VST3 precisam estar ligadas antes de qualquer dependência
@@ -80,8 +84,11 @@ endforeach()
 add_library(vsfonts STATIC ${FONT_SOURCES})
 set_target_properties(vsfonts PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 
-add_executable(synth src/main.c src/gui.c src/ui.c src/midi.c)
+add_executable(synth src/main.c src/gui.c src/ui.c src/midi.c src/update.c)
 target_link_libraries(synth PRIVATE synthcore raylib vsfonts)
+if(WIN32)
+  target_link_libraries(synth PRIVATE shell32) # abrir a página da versão no navegador
+endif()
 
 if(SYNTH_MIDI)
   set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
@@ -199,7 +206,7 @@ if(SYNTH_PLUGIN)
     # no macOS o .clap é um bundle: VirtualSynth.clap/Contents/MacOS/VirtualSynth
     set_target_properties(vsynth_clap PROPERTIES BUNDLE TRUE BUNDLE_EXTENSION clap PREFIX ""
       MACOSX_BUNDLE_GUI_IDENTIFIER com.vdonasan.virtualsynth MACOSX_BUNDLE_BUNDLE_NAME VirtualSynth
-      MACOSX_BUNDLE_BUNDLE_VERSION 2.1.0 MACOSX_BUNDLE_SHORT_VERSION_STRING 2.1.0)
+      MACOSX_BUNDLE_BUNDLE_VERSION ${VSYNTH_VERSION} MACOSX_BUNDLE_SHORT_VERSION_STRING ${VSYNTH_VERSION})
   else()
     set_target_properties(vsynth_clap PROPERTIES PREFIX "" SUFFIX ".clap")
   endif()
@@ -254,7 +261,7 @@ if(SYNTH_PLUGIN)
     set_target_properties(vsynth_vst3 PROPERTIES C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden PREFIX "")
     target_add_vst3_wrapper(TARGET vsynth_vst3 OUTPUT_NAME "VirtualSynth"
       SUPPORTS_ALL_NOTE_EXPRESSIONS FALSE
-      BUNDLE_IDENTIFIER com.vdonasan.virtualsynth.vst3 BUNDLE_VERSION 2.1.0)
+      BUNDLE_IDENTIFIER com.vdonasan.virtualsynth.vst3 BUNDLE_VERSION ${VSYNTH_VERSION})
     if(MINGW)
       target_link_options(vsynth_vst3 PRIVATE -static -static-libgcc -static-libstdc++)
     endif()

@@ -11,6 +11,8 @@
  *   --screenshot ARQ.png   salva uma captura no quadro 30 e fecha
  *   --null-audio           sem placa de som (áudio descartado, tempo real)
  *   --exit-after N         fecha sozinho depois de N quadros (testes)
+ *   --atualizar            procura e instala a versão nova sem abrir a janela
+ *                          (testes; VSYNTH_VERSAO_TESTE=2.0.0 finge ser antiga)
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,6 +31,8 @@
 #include "gui.h"
 #include "midi.h"
 #include "params.h"
+#include "update.h"
+#include "version.h"
 
 /* Onde ficam presets, configurações, gravações e o mapa do MIDI learn.
    - App do macOS (.app): em ~/Library/Application Support/Virtual Synth,
@@ -50,6 +54,23 @@ static void use_data_dir(void)
     }
 #endif
     if (exe && exe[0] && chdir(exe) != 0) fprintf(stderr, "Não deu para usar a pasta %s\n", exe);
+}
+
+/* --atualizar: o mesmo caminho do botão, sem janela (testes) */
+static int update_headless(void)
+{
+    update_init(VSYNTH_VERSION);
+    if (update_state() == UPD_OFF) { printf("Atualização: não se aplica (não é o app instalado).\n"); return 2; }
+    update_check();
+    while (update_state() == UPD_CHECKING) update_sleep_ms(50);
+    if (update_state() == UPD_LATEST) { printf("Já é a última versão (%s).\n", update_latest()); return 0; }
+    if (update_state() != UPD_AVAILABLE) { printf("Erro: %s\n", update_error()); return 1; }
+    printf("Versão nova: %s (esta: %s). Instalando...\n", update_latest(), update_current());
+    update_install();
+    while (update_state() == UPD_DOWNLOADING || update_state() == UPD_INSTALLING) update_sleep_ms(50);
+    if (update_state() != UPD_READY) { printf("Erro: %s\n", update_error()); return 1; }
+    printf("Instalada. Plugins trocados: %d, sem permissão: %d.\n", update_plugins_done(), update_plugins_skipped());
+    return 0;
 }
 
 int main(int argc, char **argv)
@@ -77,6 +98,8 @@ int main(int argc, char **argv)
             i++;
         } else if (!strcmp(argv[i], "--null-audio")) {
             null_audio = 1;
+        } else if (!strcmp(argv[i], "--atualizar")) {
+            return update_headless();
         } else {
             printf("Uso: %s [--tab N] [--mode N] [--audio] [--preset N] [--screenshot arquivo.png] [--null-audio]\n", argv[0]);
             return 1;
@@ -93,10 +116,13 @@ int main(int argc, char **argv)
     engine.null_backend = null_audio;
     midi_map_load("midi-learn.txt"); /* se não existir, fica o mapa padrão */
 
-    gui_run(&engine, &opt);
+    int r = gui_run(&engine, &opt);
 
     midi_close();
     midi_out_close();
     engine_free(&engine);
+    /* "Reiniciar" depois de atualizar: a versão nova abre quando esta já
+       soltou o áudio e o MIDI */
+    if (r == GUI_RELAUNCH) update_relaunch();
     return 0;
 }

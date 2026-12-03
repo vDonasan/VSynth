@@ -15,6 +15,8 @@ typedef struct {
     int         exit_frame;        /* fecha sozinho depois de N quadros (testes) */
 } GuiOptions;
 
+/* devolve GUI_RELAUNCH se a pessoa pediu para abrir a versão nova */
+#define GUI_RELAUNCH 2
 int gui_run(Engine *e, const GuiOptions *opt);
 
 /* Plugin (compilado com GUI_PLUGIN, sobre o rlsoft): a mesma interface

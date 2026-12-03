@@ -71,6 +71,21 @@ jobs:
           cp LICENSE VirtualSynth-Linux/
           cp packaging/LEIA-ME-Linux.txt VirtualSynth-Linux/LEIA-ME.txt
           tar czf VirtualSynth-Linux.tar.gz VirtualSynth-Linux
+      - name: Atualização pelo próprio app (de ponta a ponta, numa cópia)
+        env:
+          VSYNTH_GITHUB_TOKEN: ${{ github.token }}
+          # uma versão já publicada, com os arquivos (a "última" pode ser a
+          # que este workflow ainda está publicando)
+          VSYNTH_ATUALIZACAO_API: https://api.github.com/repos/${{ github.repository }}/releases/tags/2.1.0
+          VSYNTH_VERSAO_TESTE: 0.0.1
+        run: |
+          T=$(mktemp -d); cp -r VirtualSynth-Linux "$T/"
+          mkdir -p "$T/home/.clap" && cp VirtualSynth-Linux/Plugins/VirtualSynth.clap "$T/home/.clap/"
+          before=$(md5sum "$T/VirtualSynth-Linux/VirtualSynth" | cut -d' ' -f1)
+          HOME="$T/home" "$T/VirtualSynth-Linux/VirtualSynth" --atualizar
+          after=$(md5sum "$T/VirtualSynth-Linux/VirtualSynth" | cut -d' ' -f1)
+          test "$before" != "$after"
+          ! ls "$T/VirtualSynth-Linux" | grep -q antigo
       - uses: actions/upload-artifact@v5
         with:
           name: VirtualSynth-Linux
@@ -124,12 +139,29 @@ jobs:
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
-          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake make git
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake make git unzip
       - name: Compilar e testar
         run: |
           cmake -B build -G "MSYS Makefiles" -DCMAKE_BUILD_TYPE=Release -DSYNTH_VST3=OFF
           cmake --build build -j --target test_dsp test_midi_out test_clap_host test_gui_redraw
           ./build/test_dsp.exe && ./build/test_midi_out.exe && ./build/test_clap_host.exe build/VirtualSynth.clap && ./build/test_gui_redraw.exe
+      - uses: actions/download-artifact@v5
+        with:
+          name: VirtualSynth-Windows
+      - name: Atualização pelo próprio app (de ponta a ponta, com o .exe aberto)
+        env:
+          VSYNTH_GITHUB_TOKEN: ${{ github.token }}
+          VSYNTH_ATUALIZACAO_API: https://api.github.com/repos/${{ github.repository }}/releases/tags/2.1.0
+          VSYNTH_VERSAO_TESTE: 0.0.1
+        run: |
+          T=$(mktemp -d); unzip -q VirtualSynth-Windows.zip -d "$T"
+          export LOCALAPPDATA="$(cygpath -w "$T/local")"
+          mkdir -p "$T/local/Programs/Common/CLAP" && cp "$T/VirtualSynth-Windows/Plugins/VirtualSynth.clap" "$T/local/Programs/Common/CLAP/"
+          before=$(md5sum "$T/VirtualSynth-Windows/VirtualSynth.exe" | cut -d' ' -f1)
+          "$T/VirtualSynth-Windows/VirtualSynth.exe" --atualizar
+          after=$(md5sum "$T/VirtualSynth-Windows/VirtualSynth.exe" | cut -d' ' -f1)
+          test "$before" != "$after"
+          ls "$T/VirtualSynth-Windows"
 
   macos:
     timeout-minutes: 30
@@ -160,6 +192,21 @@ jobs:
           cp LICENSE VirtualSynth-macOS/
           cp packaging/LEIA-ME-macOS.txt VirtualSynth-macOS/LEIA-ME.txt
           ditto -c -k --keepParent VirtualSynth-macOS VirtualSynth-macOS.zip
+      - name: Atualização pelo próprio app (de ponta a ponta, numa cópia)
+        env:
+          VSYNTH_GITHUB_TOKEN: ${{ github.token }}
+          VSYNTH_ATUALIZACAO_API: https://api.github.com/repos/${{ github.repository }}/releases/tags/2.1.0
+          VSYNTH_VERSAO_TESTE: 0.0.1
+        run: |
+          T=$(mktemp -d); ditto VirtualSynth-macOS "$T/VirtualSynth-macOS"
+          mkdir -p "$T/home/Library/Audio/Plug-Ins/CLAP" && ditto VirtualSynth-macOS/Plugins/VirtualSynth.clap "$T/home/Library/Audio/Plug-Ins/CLAP/VirtualSynth.clap"
+          APP="$T/VirtualSynth-macOS/Virtual Synth.app"
+          before=$(md5 -q "$APP/Contents/MacOS/VirtualSynth")
+          HOME="$T/home" "$APP/Contents/MacOS/VirtualSynth" --atualizar
+          after=$(md5 -q "$APP/Contents/MacOS/VirtualSynth")
+          test "$before" != "$after"
+          codesign --verify --deep "$APP"
+          ! ls "$T/VirtualSynth-macOS" | grep -q antigo
       - uses: actions/upload-artifact@v5
         with:
           name: VirtualSynth-macOS

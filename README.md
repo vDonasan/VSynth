@@ -35,6 +35,17 @@ All versions: [Releases](https://github.com/vDonasan/VSynth/releases).
 Presets, settings and recordings are kept next to the program (on macOS, in
 `~/Library/Application Support/Virtual Synth`).
 
+**Updates:** from version 2.2.0 on, the app updates itself. When it opens it
+asks GitHub for the latest version; if there is a newer one, the bottom bar
+shows **Atualizar** (Update). One click downloads it, checks it against the
+SHA-256 that GitHub publishes, replaces the program and the plugins it finds
+in the usual folders (on Windows, plugins in *Program Files* ask for
+administrator permission), and offers **Reiniciar** (Restart). Presets,
+settings and recordings are not touched. Click the version number in the
+bottom-right corner to look for a new version at any time; to stop the
+automatic check, set `procurar_atualizacoes = 0` in `configuracoes.ini`.
+Versions up to 2.1.0 have to be replaced by hand once.
+
 ### Plugin for REAPER and other DAWs (CLAP and VST3)
 
 Each download also has a `Plugins` folder with **VirtualSynth.clap** and
@@ -494,6 +505,8 @@ src/
   pitch.c       pitch detection (YIN) and note tracker
   guitar.c      guitar input analysis (runs inside the audio callback)
   chord.c       chords (experimental): up to 3 notes from the spectrum
+  update.c      the app updating itself from GitHub releases
+  version.h     the version number (CMake reads it too)
   gtr_direct.c  Direct mode: the synth made from the string's own waveform
   midi.c        PortMidi: input, output (guitar -> MIDI) and MIDI learn
   drift.c       bridge between two devices with different clocks

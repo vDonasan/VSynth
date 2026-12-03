@@ -36,7 +36,7 @@
 #define UI_H_DEFAULT 800
 
 #ifndef VSYNTH_VERSION
-#define VSYNTH_VERSION "2.1.0"
+#include "version.h"
 #endif
 
 /* ------------------------------------------------------------------ */
