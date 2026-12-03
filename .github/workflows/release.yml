@@ -42,7 +42,7 @@ jobs:
           cmake -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build -j
       - name: Testes
-        run: ./build/test_dsp && ./build/test_midi_out && ./build/test_clap_host build/VirtualSynth.clap && ./build/test_gui_redraw
+        run: ./build/test_dsp && ./build/test_midi_out && ./build/test_clap_host build/VirtualSynth.clap && ./build/test_gui_redraw && ./build/test_update
       - name: Validador oficial do CLAP (free-audio/clap-validator)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -85,6 +85,9 @@ jobs:
           export VSYNTH_ATUALIZACAO_API="file://$T/rel.json"
           cp -r VirtualSynth-Linux "$T/"
           mkdir -p "$T/home/.clap" && cp VirtualSynth-Linux/Plugins/VirtualSynth.clap "$T/home/.clap/"
+          # o pacote deste build pode ser idêntico ao publicado (mesmo código):
+          # um byte a mais marca a cópia, para ver que ela foi trocada
+          printf x >> "$T/VirtualSynth-Linux/VirtualSynth"
           before=$(md5sum "$T/VirtualSynth-Linux/VirtualSynth" | cut -d' ' -f1)
           HOME="$T/home" "$T/VirtualSynth-Linux/VirtualSynth" --atualizar
           after=$(md5sum "$T/VirtualSynth-Linux/VirtualSynth" | cut -d' ' -f1)
@@ -147,8 +150,8 @@ jobs:
       - name: Compilar e testar
         run: |
           cmake -B build -G "MSYS Makefiles" -DCMAKE_BUILD_TYPE=Release -DSYNTH_VST3=OFF
-          cmake --build build -j --target test_dsp test_midi_out test_clap_host test_gui_redraw
-          ./build/test_dsp.exe && ./build/test_midi_out.exe && ./build/test_clap_host.exe build/VirtualSynth.clap && ./build/test_gui_redraw.exe
+          cmake --build build -j --target test_dsp test_midi_out test_clap_host test_gui_redraw test_update
+          ./build/test_dsp.exe && ./build/test_midi_out.exe && ./build/test_clap_host.exe build/VirtualSynth.clap && ./build/test_gui_redraw.exe && ./build/test_update.exe
       - uses: actions/download-artifact@v5
         with:
           name: VirtualSynth-Windows
@@ -167,6 +170,7 @@ jobs:
           T=$(mktemp -d); unzip -q VirtualSynth-Windows.zip -d "$T"
           export LOCALAPPDATA="$(cygpath -w "$T/local")"
           mkdir -p "$T/local/Programs/Common/CLAP" && cp "$T/VirtualSynth-Windows/Plugins/VirtualSynth.clap" "$T/local/Programs/Common/CLAP/"
+          printf x >> "$T/VirtualSynth-Windows/VirtualSynth.exe" # marca a cópia (ver o Linux)
           before=$(md5sum "$T/VirtualSynth-Windows/VirtualSynth.exe" | cut -d' ' -f1)
           "$T/VirtualSynth-Windows/VirtualSynth.exe" --atualizar
           after=$(md5sum "$T/VirtualSynth-Windows/VirtualSynth.exe" | cut -d' ' -f1)
@@ -184,7 +188,7 @@ jobs:
                 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
           cmake --build build -j
       - name: Testes
-        run: ./build/test_dsp && ./build/test_midi_out && ./build/test_clap_host build/VirtualSynth.clap/Contents/MacOS/VirtualSynth && ./build/test_gui_redraw
+        run: ./build/test_dsp && ./build/test_midi_out && ./build/test_clap_host build/VirtualSynth.clap/Contents/MacOS/VirtualSynth && ./build/test_gui_redraw && ./build/test_update
       - name: Montar o app
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
@@ -214,9 +218,12 @@ jobs:
           ditto VirtualSynth-macOS "$T/VirtualSynth-macOS"
           mkdir -p "$T/home/Library/Audio/Plug-Ins/CLAP" && ditto VirtualSynth-macOS/Plugins/VirtualSynth.clap "$T/home/Library/Audio/Plug-Ins/CLAP/VirtualSynth.clap"
           APP="$T/VirtualSynth-macOS/Virtual Synth.app"
-          before=$(md5 -q "$APP/Contents/MacOS/VirtualSynth")
+          # marca a cópia (o pacote deste build pode ser idêntico ao publicado)
+          plutil -insert VSynthTesteAtualizacao -string 1 "$APP/Contents/Info.plist"
+          codesign --force --deep --sign - "$APP"
+          before=$(md5 -q "$APP/Contents/Info.plist")
           HOME="$T/home" "$APP/Contents/MacOS/VirtualSynth" --atualizar
-          after=$(md5 -q "$APP/Contents/MacOS/VirtualSynth")
+          after=$(md5 -q "$APP/Contents/Info.plist")
           test "$before" != "$after"
           codesign --verify --deep "$APP"
           ! ls "$T/VirtualSynth-macOS" | grep -q antigo

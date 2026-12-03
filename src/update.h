@@ -51,4 +51,11 @@ void        update_sleep_ms(int ms);
 /* abre uma página no navegador */
 void        update_open_url(const char *url);
 
+/* para os testes (tests/test_update.c): lê a resposta do GitHub (0 = achou
+   o arquivo; 1 = a versão sem ele; -1 = resposta quebrada) e o SHA-256 */
+#include <stddef.h>
+int update_parse_release(const char *json, const char *asset, char *tag, size_t tag_len,
+                         char *url, size_t url_len, char *digest, size_t digest_len, long long *size);
+int update_sha256_file(const char *path, char hex[65]);
+
 #endif

@@ -543,26 +543,110 @@ static int newer(const char *a, const char *b) /* a > b ? */
     return 0;
 }
 
-/* valor de texto de "chave": "valor" a partir de p (até limit) */
-static int json_str(const char *p, const char *limit, const char *key, char *out, size_t len)
+/* Leitor mínimo de JSON: anda pela estrutura (não procura texto solto),
+   então não depende da ordem das chaves nem confunde um campo de dentro
+   (o "html_url" de quem enviou o arquivo) com o da versão. */
+static const char *ws(const char *p)
 {
-    char pat[64];
-    pathf(pat, sizeof pat, "\"%s\"", key);
-    const char *k = strstr(p, pat);
-    if (!k || (limit && k >= limit)) return -1;
-    const char *c = strchr(k + strlen(pat), ':');
-    if (!c) return -1;
-    c++;
-    while (*c == ' ' || *c == '\t' || *c == '\n' || *c == '\r') c++;
-    if (*c != '"') return -1;
-    c++;
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
+    return p;
+}
+/* p no '"': copia o texto (até len) e devolve o que vem depois, ou NULL */
+static const char *read_str(const char *p, char *out, size_t len)
+{
+    if (*p != '"') return NULL;
+    p++;
     size_t n = 0;
-    while (*c && *c != '"' && n + 1 < len) {
-        if (*c == '\\' && c[1]) c++;
-        out[n++] = *c++;
+    while (*p && *p != '"') {
+        char c = *p++;
+        if (c == '\\' && *p) {
+            c = *p++;
+            if (c == 'n') c = '\n';
+            else if (c == 't') c = '\t';
+            else if (c == 'u') { /* \uXXXX: não precisamos do caractere */
+                for (int i = 0; i < 4 && *p; i++) p++;
+                c = '?';
+            }
+        }
+        if (out && n + 1 < len) out[n++] = c;
     }
-    out[n] = 0;
-    return 0;
+    if (out && len) out[n] = 0;
+    return *p == '"' ? p + 1 : NULL;
+}
+static const char *skip_value(const char *p)
+{
+    p = ws(p);
+    if (*p == '"') return read_str(p, NULL, 0);
+    if (*p == '{' || *p == '[') {
+        int depth = 0;
+        while (*p) {
+            if (*p == '"') { p = read_str(p, NULL, 0); if (!p) return NULL; continue; }
+            if (*p == '{' || *p == '[') depth++;
+            else if (*p == '}' || *p == ']') { if (--depth == 0) return p + 1; }
+            p++;
+        }
+        return NULL;
+    }
+    while (*p && *p != ',' && *p != '}' && *p != ']') p++; /* número, true, null */
+    return p;
+}
+/* Anda pelas chaves do objeto em p ('{'), chamando fn(chave, valor). fn
+   devolve o que vem depois do valor (ou NULL para só pular). */
+typedef const char *(*KeyFn)(const char *key, const char *val, void *ctx);
+static const char *walk_object(const char *p, KeyFn fn, void *ctx)
+{
+    p = ws(p);
+    if (*p != '{') return NULL;
+    p = ws(p + 1);
+    if (*p == '}') return p + 1;
+    for (;;) {
+        char key[64];
+        p = read_str(ws(p), key, sizeof key);
+        if (!p) return NULL;
+        p = ws(p);
+        if (*p != ':') return NULL;
+        p = ws(p + 1);
+        const char *next = fn(key, p, ctx);
+        p = next ? next : skip_value(p);
+        if (!p) return NULL;
+        p = ws(p);
+        if (*p == ',') { p++; continue; }
+        if (*p == '}') return p + 1;
+        return NULL;
+    }
+}
+
+typedef struct { char url[600], digest[80]; long long size; } AssetInfo;
+typedef struct { const char *asset; char tag[32], page[300]; AssetInfo mine; int found; } ReleaseInfo;
+
+static const char *asset_key(const char *key, const char *val, void *ctx)
+{
+    AssetInfo *a = ctx;
+    if (!strcmp(key, "browser_download_url")) return read_str(val, a->url, sizeof a->url);
+    if (!strcmp(key, "digest") && *val == '"') return read_str(val, a->digest, sizeof a->digest);
+    if (!strcmp(key, "size")) { a->size = atoll(val); return NULL; }
+    return NULL;
+}
+static const char *release_key(const char *key, const char *val, void *ctx)
+{
+    ReleaseInfo *r = ctx;
+    if (!strcmp(key, "tag_name")) return read_str(val, r->tag, sizeof r->tag);
+    if (!strcmp(key, "html_url")) return read_str(val, r->page, sizeof r->page);
+    if (strcmp(key, "assets") || *val != '[') return NULL;
+    /* a lista de arquivos: fica com o deste sistema */
+    const char *p = ws(val + 1);
+    if (*p == ']') return p + 1;
+    for (;;) {
+        AssetInfo a;
+        memset(&a, 0, sizeof a);
+        p = walk_object(p, asset_key, &a);
+        if (!p) return NULL;
+        size_t ul = strlen(a.url), al = strlen(r->asset);
+        if (!r->found && ul >= al && !strcmp(a.url + ul - al, r->asset)) { r->mine = a; r->found = 1; }
+        p = ws(p);
+        if (*p == ',') { p = ws(p + 1); continue; }
+        return *p == ']' ? p + 1 : NULL;
+    }
 }
 
 static char *read_all(const char *path)
@@ -597,6 +681,22 @@ static void temp_dir(char *out, size_t len)
 #endif
 }
 
+int update_parse_release(const char *json, const char *asset, char *tag, size_t tag_len,
+                         char *url, size_t url_len, char *digest, size_t digest_len, long long *size)
+{
+    ReleaseInfo r;
+    memset(&r, 0, sizeof r);
+    r.asset = asset;
+    if (!walk_object(json, release_key, &r)) return -1;
+    pathf(tag, tag_len, "%s", r.tag);
+    pathf(url, url_len, "%s", r.found ? r.mine.url : "");
+    pathf(digest, digest_len, "%s", r.found ? r.mine.digest : "");
+    *size = r.found ? r.mine.size : 0;
+    return r.found ? 0 : 1;
+}
+
+int update_sha256_file(const char *path, char hex[65]) { return sha256_file(path, hex); }
+
 /* ------------------------------------------------------------------ */
 /* As duas tarefas                                                     */
 /* ------------------------------------------------------------------ */
@@ -613,35 +713,20 @@ static void do_check(void)
     char *b = read_all(json);
     remove_tree(g_work);
     if (!b) { fail("Resposta do GitHub vazia."); return; }
-    char tag[32] = "";
-    json_str(b, NULL, "tag_name", tag, sizeof tag);
-    json_str(b, NULL, "html_url", g_page, sizeof g_page);
-    if (!tag[0]) { free(b); fail("Resposta do GitHub sem a versão."); return; }
-    /* o arquivo deste sistema: a URL de download e, no mesmo item, o
-       SHA-256 e o tamanho */
+    ReleaseInfo r;
+    memset(&r, 0, sizeof r);
+    r.asset = ASSET;
+    walk_object(b, release_key, &r);
+    if (!r.tag[0]) { free(b); fail("Resposta do GitHub sem a versão."); return; }
+    const char *tag = r.tag;
+    pathf(g_page, sizeof g_page, "%s", r.page);
+    /* o arquivo deste sistema: a URL de download, o SHA-256 e o tamanho */
     g_url[0] = g_digest[0] = 0;
     g_size = 0;
-    const char *u = b;
-    while ((u = strstr(u, "\"browser_download_url\"")) != NULL) {
-        char url[600];
-        if (json_str(u, NULL, "browser_download_url", url, sizeof url) == 0) {
-            size_t ul = strlen(url), al = strlen(ASSET);
-            if (ul >= al && !strcmp(url + ul - al, ASSET)) {
-                pathf(g_url, sizeof g_url, "%s", url);
-                /* o item começa depois do "browser_download_url" anterior */
-                const char *start = b;
-                for (const char *q = b; (q = strstr(q, "\"browser_download_url\"")) && q < u; q++) start = q + 1;
-                const char *d = start;
-                char dg[80] = "";
-                while ((d = strstr(d, "\"digest\"")) && d < u) { json_str(d, u, "digest", dg, sizeof dg); d++; }
-                if (!strncmp(dg, "sha256:", 7)) pathf(g_digest, sizeof g_digest, "%s", dg + 7);
-                const char *sz = start, *last = NULL;
-                while ((sz = strstr(sz, "\"size\"")) && sz < u) last = sz++;
-                if (last) { const char *c = strchr(last, ':'); if (c) g_size = atoll(c + 1); }
-                break;
-            }
-        }
-        u++;
+    if (r.found) {
+        pathf(g_url, sizeof g_url, "%s", r.mine.url);
+        if (!strncmp(r.mine.digest, "sha256:", 7)) pathf(g_digest, sizeof g_digest, "%s", r.mine.digest + 7);
+        g_size = r.mine.size;
     }
     free(b);
     pathf(g_latest, sizeof g_latest, "%s", tag[0] == 'v' ? tag + 1 : tag);

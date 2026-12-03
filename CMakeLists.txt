@@ -278,6 +278,15 @@ if(MINGW)
 endif()
 
 # Saída MIDI com um PortMidi falso (testa os bytes enviados sem hardware)
+# atualização: leitura da resposta do GitHub e SHA-256, sem rede
+add_executable(test_update tests/test_update.c src/update.c)
+target_include_directories(test_update PRIVATE src)
+target_link_libraries(test_update PRIVATE Threads::Threads)
+if(WIN32)
+  target_link_libraries(test_update PRIVATE shell32)
+endif()
+add_test(NAME update COMMAND test_update)
+
 add_executable(test_midi_out tests/test_midi_out.c src/midi.c)
 target_include_directories(test_midi_out PRIVATE tests/fake_portmidi)
 target_compile_definitions(test_midi_out PRIVATE HAVE_PORTMIDI)
