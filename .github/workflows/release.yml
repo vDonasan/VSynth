@@ -73,13 +73,16 @@ jobs:
           tar czf VirtualSynth-Linux.tar.gz VirtualSynth-Linux
       - name: Atualização pelo próprio app (de ponta a ponta, numa cópia)
         env:
-          VSYNTH_GITHUB_TOKEN: ${{ github.token }}
-          # uma versão já publicada, com os arquivos (a "última" pode ser a
-          # que este workflow ainda está publicando)
-          VSYNTH_ATUALIZACAO_API: https://api.github.com/repos/${{ github.repository }}/releases/tags/2.1.0
+          GH_TOKEN: ${{ github.token }}
           VSYNTH_VERSAO_TESTE: 0.0.1
         run: |
-          T=$(mktemp -d); cp -r VirtualSynth-Linux "$T/"
+          # uma versão já publicada, com os arquivos (a "última" pode ser a que
+          # este workflow ainda está publicando); a resposta vem pelo gh (com
+          # login) e o app a lê do arquivo
+          T=$(mktemp -d)
+          gh api repos/${{ github.repository }}/releases/tags/2.1.0 > "$T/rel.json"
+          export VSYNTH_ATUALIZACAO_API="file://$T/rel.json"
+          cp -r VirtualSynth-Linux "$T/"
           mkdir -p "$T/home/.clap" && cp VirtualSynth-Linux/Plugins/VirtualSynth.clap "$T/home/.clap/"
           before=$(md5sum "$T/VirtualSynth-Linux/VirtualSynth" | cut -d' ' -f1)
           HOME="$T/home" "$T/VirtualSynth-Linux/VirtualSynth" --atualizar
@@ -148,12 +151,16 @@ jobs:
       - uses: actions/download-artifact@v5
         with:
           name: VirtualSynth-Windows
+      - name: Versão publicada para o teste da atualização
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api repos/${{ github.repository }}/releases/tags/2.1.0 > rel.json
       - name: Atualização pelo próprio app (de ponta a ponta, com o .exe aberto)
         env:
-          VSYNTH_GITHUB_TOKEN: ${{ github.token }}
-          VSYNTH_ATUALIZACAO_API: https://api.github.com/repos/${{ github.repository }}/releases/tags/2.1.0
           VSYNTH_VERSAO_TESTE: 0.0.1
         run: |
+          export VSYNTH_ATUALIZACAO_API="file:///$(cygpath -m "$PWD/rel.json")"
           T=$(mktemp -d); unzip -q VirtualSynth-Windows.zip -d "$T"
           export LOCALAPPDATA="$(cygpath -w "$T/local")"
           mkdir -p "$T/local/Programs/Common/CLAP" && cp "$T/VirtualSynth-Windows/Plugins/VirtualSynth.clap" "$T/local/Programs/Common/CLAP/"
@@ -194,11 +201,13 @@ jobs:
           ditto -c -k --keepParent VirtualSynth-macOS VirtualSynth-macOS.zip
       - name: Atualização pelo próprio app (de ponta a ponta, numa cópia)
         env:
-          VSYNTH_GITHUB_TOKEN: ${{ github.token }}
-          VSYNTH_ATUALIZACAO_API: https://api.github.com/repos/${{ github.repository }}/releases/tags/2.1.0
+          GH_TOKEN: ${{ github.token }}
           VSYNTH_VERSAO_TESTE: 0.0.1
         run: |
-          T=$(mktemp -d); ditto VirtualSynth-macOS "$T/VirtualSynth-macOS"
+          T=$(mktemp -d)
+          gh api repos/${{ github.repository }}/releases/tags/2.1.0 > "$T/rel.json"
+          export VSYNTH_ATUALIZACAO_API="file://$T/rel.json"
+          ditto VirtualSynth-macOS "$T/VirtualSynth-macOS"
           mkdir -p "$T/home/Library/Audio/Plug-Ins/CLAP" && ditto VirtualSynth-macOS/Plugins/VirtualSynth.clap "$T/home/Library/Audio/Plug-Ins/CLAP/VirtualSynth.clap"
           APP="$T/VirtualSynth-macOS/Virtual Synth.app"
           before=$(md5 -q "$APP/Contents/MacOS/VirtualSynth")

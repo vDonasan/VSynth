@@ -298,25 +298,19 @@ static int run(const char *const argv[])
 }
 #endif
 
-/* Testes (CI): VSYNTH_ATUALIZACAO_API aponta para outra versão publicada;
-   VSYNTH_GITHUB_TOKEN evita o limite de pedidos sem login das máquinas
-   compartilhadas. O app normal não usa nenhum dos dois. */
 static int download(const char *url, const char *out, int api)
 {
-    const char *tok = api ? getenv("VSYNTH_GITHUB_TOKEN") : NULL;
-    char auth[300] = "X-Sem-Token: 1";
-    if (tok && tok[0]) pathf(auth, sizeof auth, "Authorization: Bearer %s", tok);
 #ifdef _WIN32
     char curl[MAX_PATH * 3];
     sys_tool("curl.exe", curl, sizeof curl);
     const char *a[] = {curl, "-fsSL", "--retry", "2", "--connect-timeout", "15",
                        "-H", api ? "Accept: application/vnd.github+json" : "Accept: */*",
-                       "-H", "User-Agent: VirtualSynth-updater", "-H", auth, "-o", out, url, NULL};
+                       "-H", "User-Agent: VirtualSynth-updater", "-o", out, url, NULL};
     return run(a);
 #else
     const char *a[] = {"curl", "-fsSL", "--retry", "2", "--connect-timeout", "15",
                        "-H", api ? "Accept: application/vnd.github+json" : "Accept: */*",
-                       "-H", "User-Agent: VirtualSynth-updater", "-H", auth, "-o", out, url, NULL};
+                       "-H", "User-Agent: VirtualSynth-updater", "-o", out, url, NULL};
     int r = run(a);
     if (r != -1) return r;
     const char *b[] = {"wget", "-q", "--header=User-Agent: VirtualSynth-updater", "-O", out, url, NULL};
@@ -612,6 +606,8 @@ static void do_check(void)
     remove_tree(g_work);
     if (make_dir(g_work) < 0) { fail("Não deu para criar a pasta temporária da atualização."); return; }
     pathf(json, sizeof json, "%s" SEP "ultima.json", g_work);
+    /* testes (CI): outra versão publicada, ou a resposta já salva num arquivo
+       (file://), sem gastar os pedidos sem login das máquinas compartilhadas */
     const char *api = getenv("VSYNTH_ATUALIZACAO_API");
     if (download(api && api[0] ? api : API_URL, json, 1) != 0) { fail("Sem resposta do GitHub (sem internet?)."); return; }
     char *b = read_all(json);
