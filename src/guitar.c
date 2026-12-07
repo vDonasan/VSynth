@@ -320,9 +320,13 @@ static void chord_step(Guitar *g, int pick, float db)
        na análise passada */
     float rise = db - g->chord_db;
     g->chord_db = db;
-    if (g->chord_since * 1000.0f / g->sr > 120.0f && rise > 2.0f && nf)
+    /* (a nota nova não pode ter aparecido nas 3 leituras anteriores: num
+       acorde soando as leituras trocam de nome a toda hora, e isso não é
+       palhetada) */
+    for (int pc = 0; pc < 12; pc++) g->chord_heard[pc] = (unsigned char)(((g->chord_heard[pc] << 1) | (now[pc] > 0.0f)) & 0x0f);
+    if (g->chord_since * 1000.0f / g->sr > 120.0f && rise > 3.0f && nf)
         for (int pc = 0; pc < 12; pc++)
-            if (now[pc] >= 0.5f * st[0] && now[pc] > 2.5f * g->chord_last[pc] && g->chord_on[pc] < 0) {
+            if (now[pc] >= 0.5f * st[0] && (g->chord_heard[pc] & 0x0e) == 0 && g->chord_on[pc] < 0) {
                 memcpy(g->chord_pre, g->chord_last, sizeof g->chord_pre);
                 memset(g->chord_streak, 0, sizeof g->chord_streak);
                 memset(g->chord_retrig, 0, sizeof g->chord_retrig);
@@ -361,6 +365,7 @@ static void chord_step(Guitar *g, int pick, float db)
                 evq_push(g->q, off);
                 g->audio_note = g->trk_pick_note = -1;
     memset(g->chord_retrig, 0, sizeof g->chord_retrig);
+    memset(g->chord_heard, 0, sizeof g->chord_heard);
             }
         }
         int vel = (int)lroundf(40.0f + (db - g->tracker.on_db) * 3.0f);
@@ -594,6 +599,18 @@ void guitar_process_hop(Guitar *g, const float *hop)
     float prev_hz = g->held_hz;
     int n = tracker_process(&g->tracker, hz, db, ev, 4);
     for (int i = 0; i < n; i++) {
+        /* Acorde tocando e, logo depois de uma palhetada, o detector de uma
+           nota confirma uma nota que não é do acorde: é uma nota solta (ou
+           outro acorde). Solta o acorde já e deixa a nota passar; se for um
+           acorde novo, ele assume de novo em ~70 ms. Antes esperava 150 ms
+           para ter certeza, e a primeira nota depois de um acorde chegava
+           com ~110 ms de atraso. Uma nota do próprio acorde segura (é o
+           acorde batido de novo). */
+        if (g->chord_takeover && ev[i].type == EV_NOTE_ON && g->chord_since < (int)(0.3f * g->sr) &&
+            g->chord_on[ev[i].note % 12] < 0) {
+            chord_all_off(g);
+            g->chord_takeover = 0;
+        }
         /* com um acorde tocando, as notas do detector monofônico ficam de fora */
         if (!g->chord_takeover) {
             evq_push(g->q, ev[i]);

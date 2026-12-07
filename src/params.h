@@ -58,6 +58,7 @@ typedef enum {
     P_UNI_VOICES, P_UNI_SPREAD,
     P_GTR_CHORDS,
     P_UNI_WIDTH, P_LFO_RETRIG, P_LFO2_RETRIG,
+    P_GTR_AUTO,
     P_COUNT
 } ParamId;
 

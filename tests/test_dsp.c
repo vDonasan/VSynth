@@ -759,11 +759,11 @@ static void test_guitar_fx(void)
     for (int i = 0; i < len; i++) in_peak = fmaxf(in_peak, fabsf(x[i]));
 
     /* só synth: os efeitos da guitarra não entram */
-    params_init();
+    params_init(); param_set(P_GTR_AUTO, 0); /* nível manual: volumes exatos */
     param_set(P_INPUT_MODE, 2); param_set(P_GTR_BLEND, 0);
     params_smooth_snap();
     run_engine_gtr(x, len, a);
-    params_init();
+    params_init(); param_set(P_GTR_AUTO, 0); /* nível manual: volumes exatos */
     param_set(P_INPUT_MODE, 2); param_set(P_GTR_BLEND, 0);
     param_set(P_GFX_AMP_ON, 1); param_set(P_GFX_DLY_ON, 1); param_set(P_GFX_REV_ON, 1);
     params_smooth_snap();
@@ -774,7 +774,7 @@ static void test_guitar_fx(void)
     CHECK(d < 1e-6f, "em \"só synth\" a guitarra não deveria aparecer");
 
     /* só guitarra, efeitos desligados: a guitarra sai limpa, sem atraso */
-    params_init();
+    params_init(); param_set(P_GTR_AUTO, 0); /* nível manual: volumes exatos */
     param_set(P_INPUT_MODE, 2); param_set(P_GTR_BLEND, 1);
     params_smooth_snap();
     run_engine_gtr(x, len, a);
@@ -787,7 +787,7 @@ static void test_guitar_fx(void)
     /* cada tipo de amp: volume parecido com o da guitarra limpa, sem atraso */
     static const char *types[] = {"Limpo", "Crunch", "Lead", "Fuzz"};
     for (int t = 0; t < 4; t++) {
-        params_init();
+        params_init(); param_set(P_GTR_AUTO, 0); /* nível manual: volumes exatos */
         param_set(P_INPUT_MODE, 2); param_set(P_GTR_BLEND, 1);
         param_set(P_GFX_AMP_ON, 1); param_set(P_GFX_AMP_TYPE, (float)t); param_set(P_GFX_DYN_ON, 1); param_set(P_GFX_GATE, -70);
         params_smooth_snap();
@@ -815,7 +815,7 @@ static void test_guitar_fx(void)
     /* tudo no máximo: estável, e a cauda acaba */
     static GtrFx g;
     gtrfx_init(&g, SR);
-    params_init();
+    params_init(); param_set(P_GTR_AUTO, 0); /* nível manual: volumes exatos */
     param_set(P_GFX_DYN_ON, 1); param_set(P_GFX_COMP, 1); param_set(P_GFX_AMP_ON, 1); param_set(P_GFX_AMP_TYPE, 3);
     param_set(P_GFX_AMP_GAIN, 1); param_set(P_GFX_AMP_BASS, 12); param_set(P_GFX_AMP_MID, 12); param_set(P_GFX_AMP_TREBLE, 12);
     param_set(P_GFX_AMP_VOL, 12); param_set(P_GFX_MOD_ON, 1); param_set(P_GFX_MOD_DEPTH, 1); param_set(P_GFX_MOD_MIX, 1);
@@ -842,7 +842,7 @@ static void test_guitar_fx(void)
     CHECK(ok, "efeitos da guitarra instáveis no máximo");
 
     /* gate de ruído: chiado abaixo do limite some; a nota passa */
-    params_init();
+    params_init(); param_set(P_GTR_AUTO, 0); /* nível manual: volumes exatos */
     param_set(P_GFX_DYN_ON, 1); param_set(P_GFX_GATE, -50); param_set(P_GFX_COMP, 0);
     params_smooth_snap();
     gtrfx_reset(&g);
@@ -864,7 +864,7 @@ static void test_guitar_fx(void)
     CHECK(noise_out < 0.0001f && note_out > 0.1f, "gate de ruído não fecha no chiado ou corta a nota");
     gtrfx_free(&g);
     free(x); free(a); free(b);
-    params_init();
+    params_init(); param_set(P_GTR_AUTO, 0); /* nível manual: volumes exatos */
 }
 
 /* lista de eventos de nota da análise da guitarra para um sinal */
@@ -949,6 +949,59 @@ static void test_gain_and_bends(void)
     CHECK(worst_attack < 10.0f, "o synth começou fora da nota");
     free(x);
     params_init();
+}
+
+/* Nível automático da guitarra: interface baixa (-25 dBFS) ou alta (-3 dBFS),
+   a palhetada forte chega aos pedais perto do mesmo nível; no silêncio o
+   ruído não sobe */
+static void test_auto_level(void)
+{
+    printf("Teste 5g: nível automático da guitarra\n");
+    const float levels[2] = {0.056f, 0.7f}; /* picos de -25 e -3 dBFS */
+    float outpk[2];
+    for (int k = 0; k < 2; k++) {
+        int len = SR * 8;
+        float *x = calloc(len, sizeof(float)), *o = calloc(len, sizeof(float));
+        rg_seed = 11;
+        for (int t = 0; t < 8; t++) rg_string(x, len, t * SR, 40 + 5 * (t % 4), 0.18f, 1.0f, SR, 0.25f);
+        float pk = 0;
+        for (int i = 0; i < len; i++) pk = fmaxf(pk, fabsf(x[i]));
+        for (int i = 0; i < len; i++) x[i] *= levels[k] / pk;
+        params_init();
+        param_set(P_INPUT_MODE, 2); param_set(P_GTR_BLEND, 1); param_set(P_MASTER, 1);
+        params_smooth_snap();
+        run_engine_gtr(x, len, o);
+        float p2 = 0;
+        for (int i = SR * 5; i < len; i++) p2 = fmaxf(p2, fabsf(o[i])); /* depois de se acertar */
+        outpk[k] = p2;
+        free(x); free(o);
+    }
+    float diff = 20.0f * log10f(outpk[1] / outpk[0]);
+    int ok = fabsf(diff) < 3.0f && outpk[0] > 0.15f;
+    printf("  entrada -25 dBFS -> pico %.2f; entrada -3 dBFS -> pico %.2f (diferença %.1f dB, era 22 dB) %s\n",
+           outpk[0], outpk[1], diff, ok ? "ok" : "ERRO");
+    CHECK(ok, "nível automático não igualou interfaces baixa e alta");
+
+    /* só chiado (abaixo do gate) depois de tocar baixo: o ganho não sobe */
+    int len = SR * 6;
+    float *x = calloc(len, sizeof(float)), *o = calloc(len, sizeof(float));
+    rg_seed = 5;
+    rg_string(x, len, 0, 45, 0.18f, 1.0f, SR, 0.25f);
+    float pk = 0;
+    for (int i = 0; i < SR; i++) pk = fmaxf(pk, fabsf(x[i]));
+    for (int i = 0; i < len; i++) x[i] *= 0.056f / pk;
+    for (int i = SR * 2; i < len; i++) x[i] = 0.0003f * rg_rand(); /* -70 dBFS */
+    params_init();
+    param_set(P_INPUT_MODE, 2); param_set(P_GTR_BLEND, 1); param_set(P_MASTER, 1);
+    params_smooth_snap();
+    run_engine_gtr(x, len, o);
+    float n1 = 0, n2 = 0;
+    for (int i = SR * 3; i < SR * 4; i++) n1 = fmaxf(n1, fabsf(o[i]));
+    for (int i = SR * 5; i < len; i++) n2 = fmaxf(n2, fabsf(o[i]));
+    ok = n2 <= n1 * 1.05f;
+    printf("  chiado depois da nota: %.1f dB e, 2 s depois, %.1f dB (não sobe) %s\n", 20 * log10f(n1 + 1e-9f), 20 * log10f(n2 + 1e-9f), ok ? "ok" : "ERRO");
+    CHECK(ok, "nível automático levantou o chiado");
+    free(x); free(o);
 }
 
 static void test_limiter(void)
@@ -1719,6 +1772,36 @@ static void test_chords(void)
     CHECK(ok, "batida repetida não atacou de novo, ou nota errada no meio do acorde");
     free(x);
 
+    /* nota solta logo depois de um acorde: chega tão rápido quanto no modo
+       Notas (antes esperava o acorde se soltar: ~110 ms) */
+    {
+        int ln = SR * 2;
+        float *y = calloc(ln, sizeof(float));
+        for (int j = 0; j < 3; j++) chord_string(y + j * 576, SR - 2000, (float[]){48, 52, 55}[j], 0.25f, 70 + j);
+        for (int i = SR - 480; i < SR; i++) y[i] *= 0.02f;
+        for (int i = SR; i < ln; i++) y[i] = 0.0f;
+        chord_string(y + SR, SR - 600, 57, 0.25f, 80);
+        float lat[2];
+        for (int mode = 0; mode < 2; mode++) {
+            params_init();
+            param_set(P_GTR_CHORDS, (float)mode);
+            Guitar gg; EventQueue qq; evq_init(&qq);
+            guitar_init(&gg, SR, &qq); guitar_reset(&gg);
+            lat[mode] = -1;
+            for (int i = 0; i + PITCH_HOP <= ln && lat[mode] < 0; i += PITCH_HOP) {
+                guitar_process_hop(&gg, y + i);
+                Event e;
+                while (evq_pop(&qq, &e))
+                    if (e.type == EV_NOTE_ON && i >= SR && lat[mode] < 0) lat[mode] = (i + PITCH_HOP - SR) * 1000.0f / SR;
+            }
+            guitar_free(&gg);
+        }
+        int ok2 = lat[1] >= 0 && lat[1] <= lat[0] + 5.0f;
+        printf("  nota solta depois de um acorde: %.0f ms (no modo Notas: %.0f ms) %s\n", lat[1], lat[0], ok2 ? "ok" : "ERRO");
+        CHECK(ok2, "nota solta depois de acorde atrasada");
+        free(y);
+    }
+
     /* trocar a Oitava com o acorde soando não pode deixar nota presa */
     params_init();
     param_set(P_RELEASE, 0.05f);
@@ -1929,6 +2012,7 @@ int main(void)
     test_guitar_fx();
     test_gain_and_bends();
     test_limiter();
+    test_auto_level();
     test_diag_tiny_blocks();
     test_lfo_unison();
     test_smoothing();

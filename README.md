@@ -149,15 +149,20 @@ folder (`%APPDATA%\VirtualSynth\presets` on Windows,
 |---|---|
 | **Teclado** (Keyboard) | Play the two rows of letter keys (the on-screen piano shows which). ←/→ change the octave, **Space** is the sustain pedal. The computer keyboard and the on-screen piano work in any mode. |
 | **MIDI** | Pick the device from the list. If you plugged it in with the app open, click **Atualizar** (Refresh). Pitch bend, mod wheel and sustain pedal work out of the box. |
-| **Guitarra** (Guitar) | Pick the audio input (ideally an audio interface) and the channel. Click **Calibrar** (Calibrate): leave the guitar still for 2 seconds while the app measures your interface's noise and sets the gate (orange line) 10 dB above it, then play a few notes hard for 4 seconds while it sets the **Ganho** (Gain) so the pedals get the level the amps were tuned for. You can also set **Gate** and **Ganho** by hand. |
+| **Guitarra** (Guitar) | Pick the audio input (ideally an audio interface) and the channel. Click **Calibrar** (Calibrate) and leave the guitar still for 2 seconds while the app measures your interface's noise and sets the gate (orange line) 10 dB above it. The level going into the pedals is automatic (see **Ganho** below). You can also set the **Gate** by hand. |
 
 Guitar panel:
 - **Gate:** below this level the guitar is ignored by the note detector. It
   is measured on the level coming from the interface, so the **Ganho** knob
   doesn't change it.
-- **Ganho** (Gain): the guitar level going into its pedals (Guitar tab).
-  Raise it if your interface comes in quiet; it doesn't change which notes are
-  detected.
+- **Ganho** (Gain): the guitar level going into its pedals (Guitar tab). With
+  **AUTO** on (the default) it sets itself from how hard you play: strong
+  picks reach the level the amps were tuned for, whether your interface comes
+  in at -25 or -3 dBFS, so the amps break up and the effects come through
+  next to the synth. It follows your playing slowly (a few seconds), so the
+  dynamics of a phrase stay, and it doesn't rise in silence. The knob shows
+  the gain in use. Click **AUTO** to set it by hand (then **Calibrar** also
+  sets it from a few hard picks). It doesn't change which notes are detected.
 - **Mistura** (Blend): balance between the synth and the guitar's own sound.
   All the way left is synth only, the middle is both at full level, all the
   way right is guitar only. The Guitar tab has the same three choices as

@@ -29,6 +29,12 @@ typedef struct {
     float  bass, mid, treble;
     /* tremolo */
     float trem_phase;
+    /* nível automático da entrada (P_GTR_AUTO): segue os picos das notas e
+       traz a palhetada forte para ~0,35, o nível para o qual os amps e o
+       volume dos pedais foram acertados */
+    float lvl_env, lvl_ref, lvl_gain;
+    int   lvl_learn;          /* amostras tocando que ainda faltam do aprendizado rápido */
+    _Atomic float lvl_view;   /* ganho automático, para a tela */
     /* trechos de trabalho */
     float mono[64];
 } GtrFx;
@@ -38,5 +44,8 @@ void gtrfx_free(GtrFx *g);
 void gtrfx_reset(GtrFx *g);
 /* in: guitarra (mono); l, r: o som dela já com os efeitos (n <= 64) */
 void gtrfx_process(GtrFx *g, const float *in, float *l, float *r, int n, float bpm);
+
+/* ganho que o nível automático está aplicando agora (1 = desligado) */
+float gtrfx_auto_gain(const GtrFx *g);
 
 #endif

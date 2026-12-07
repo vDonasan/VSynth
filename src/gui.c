@@ -1000,10 +1000,12 @@ static void input_guitar(Gui *g, Rectangle p)
             guitar_calib_start(&e->guitar, 2.0f);
             g->calibrating = 1;
             g->calib_start = now;
-            set_status(g, "Calibrando (1/2): não toque e deixe as cordas paradas por 2 segundos...");
+            set_status(g, param_geti(P_GTR_AUTO) ? "Calibrando: não toque e deixe as cordas paradas por 2 segundos..."
+                                                 : "Calibrando (1/2): não toque e deixe as cordas paradas por 2 segundos...");
         }
     }
-    ui_tooltip(cb, "Duas etapas: com a guitarra parada, acerta o gate pelo ruído da interface; depois, tocando forte, acerta o Ganho para os pedais.");
+    ui_tooltip(cb, param_geti(P_GTR_AUTO) ? "Com a guitarra parada, acerta o gate pelo ruído da interface (o volume dos pedais já é automático)."
+                                          : "Duas etapas: com a guitarra parada, acerta o gate pelo ruído da interface; depois, tocando forte, acerta o Ganho para os pedais.");
     if (g->calibrating == 1) {
         float noise, ng;
         if (guitar_calib_result(&e->guitar, &noise, &ng)) {
@@ -1013,6 +1015,12 @@ static void input_guitar(Gui *g, Rectangle p)
                 char msg[200];
                 g->calibrating = 0;
                 snprintf(msg, sizeof msg, tr("Calibração: entrada muito alta (%.0f dB). Tocou durante a medida? Gate em %.0f dB; tente de novo."), noise, ng);
+                set_status(g, msg);
+            } else if (param_geti(P_GTR_AUTO)) {
+                /* com o nível automático, o volume dos pedais se acerta sozinho */
+                char msg[200];
+                g->calibrating = 0;
+                snprintf(msg, sizeof msg, tr("Calibração: gate em %.0f dB (ruído de %.0f dB). O volume dos pedais é automático."), ng, noise);
                 set_status(g, msg);
             } else {
                 /* segunda etapa: notas acima do gate */
@@ -1064,7 +1072,36 @@ static void input_guitar(Gui *g, Rectangle p)
 
     y += 80;
     ui_knob(x + w * 0.17f, y, 44, P_GTR_GATE, C_CYAN, "Gate");
-    ui_knob(x + w * 0.5f, y, 44, P_GTR_GAIN, C_CYAN, "Ganho");
+    {
+        /* Ganho: manual, ou automático (botão AUTO acima dele) */
+        int autolv = param_geti(P_GTR_AUTO);
+        float kx = x + w * 0.5f;
+        if (autolv) {
+            /* automático: o botão só mostra o ganho em uso (não gira) */
+            float ag = gtrfx_auto_gain(&e->gfx);
+            char t[24];
+            snprintf(t, sizeof t, "%.1fx", ag);
+            ui_knob_draw(kx, y, 44, clampf(logf(ag / 0.25f) / logf(64.0f), 0.0f, 1.0f), C_CYAN, false);
+            float vy = y + 44 / 2 + 5;
+            ui_text_center(t, (Rectangle){kx - 60, vy, 120, 15}, 12, UI_SEMIBOLD, C_TEXT);
+            char cap[24];
+            snprintf(cap, sizeof cap, "%s", tr("Ganho"));
+            for (char *p = cap; *p; p++) if (*p >= 'a' && *p <= 'z') *p -= 32;
+            ui_text_center(cap, (Rectangle){kx - 60, vy + 17, 120, 13}, 10.5f, UI_SEMIBOLD, C_TEXT2);
+        } else ui_knob(kx, y, 44, P_GTR_GAIN, C_CYAN, "Ganho");
+        Rectangle ab = {kx + 20, y - 34, 38, 17};
+        bool hov = ui_hover(ab);
+        ui_panel(ab, 8, autolv ? C_CYAN_BG : C_CTRL, autolv ? C_CYAN : (hov ? C_TEXT2 : C_BORDER2));
+        ui_text_center("AUTO", ab, 9.5f, UI_SEMIBOLD, autolv ? C_CYAN_HI : C_TEXT2);
+        if (ui_clicked(ab)) {
+            param_set(P_GTR_AUTO, autolv ? 0.0f : 1.0f);
+            set_status(g, autolv ? "Ganho manual: o botão Ganho decide o volume que entra nos pedais."
+                                 : "Ganho automático: o volume que entra nos pedais segue a força com que você toca.");
+        }
+        ui_tooltip(ab, param_help(P_GTR_AUTO));
+        ui_tooltip((Rectangle){kx - 30, y - 26, 60, 90}, autolv ? "Automático: o número é o ganho que está sendo usado agora. Clique em AUTO para voltar ao manual."
+                                                                : param_help(P_GTR_GAIN));
+    }
     ui_knob_bipolar(x + w * 0.83f, y, 44, P_GTR_BLEND, C_CYAN, "Mistura");
     ui_tooltip((Rectangle){x + w * 0.83f - 30, y - 26, 60, 90}, "Mistura o som limpo da guitarra com o synth: à esquerda só synth, à direita só guitarra.");
 

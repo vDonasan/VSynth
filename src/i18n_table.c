@@ -792,5 +792,12 @@ const I18nPair I18N_EN[] = {
     {"O pacote novo veio sem o programa. Nada foi trocado.", "The new package has no program in it. Nothing was replaced."},
     {"Sem permissão para trocar o programa nesta pasta. Baixe pela página da versão.", "No permission to replace the program in this folder. Download it from the release page."},
     {"Versão %s instalada (e %d plugin(s); %d não deu para trocar, com a DAW aberta ou sem permissão: pegue-os na página da versão). Reinicie para usar.", "Version %s installed (and %d plugin(s); %d could not be replaced, with the DAW open or without permission: get them from the release page). Restart to use it."},
+    {"Acerta sozinho o volume da guitarra que entra nos pedais, pela força com que você toca: os amps distorcem e os efeitos aparecem mesmo com a interface baixa. Desligado, vale o botão Ganho.", "Sets the guitar level going into the pedals by itself, from how hard you play: the amps break up and the effects come through even with a quiet interface. Off, the Gain knob decides."},
+    {"Nível automático", "Automatic level"},
+    {"Ganho manual: o botão Ganho decide o volume que entra nos pedais.", "Manual gain: the Gain knob sets the level going into the pedals."},
+    {"Ganho automático: o volume que entra nos pedais segue a força com que você toca.", "Automatic gain: the level going into the pedals follows how hard you play."},
+    {"Automático: o número é o ganho que está sendo usado agora. Clique em AUTO para voltar ao manual.", "Automatic: the number is the gain in use right now. Click AUTO to go back to manual."},
+    {"Calibração: gate em %.0f dB (ruído de %.0f dB). O volume dos pedais é automático.", "Calibration: gate at %.0f dB (noise at %.0f dB). The pedal level is automatic."},
+    {"Com a guitarra parada, acerta o gate pelo ruído da interface (o volume dos pedais já é automático).", "With the guitar still, sets the gate from the interface noise (the pedal level is already automatic)."},
 };
 const int I18N_EN_COUNT = (int)(sizeof I18N_EN / sizeof I18N_EN[0]);

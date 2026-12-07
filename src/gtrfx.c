@@ -1,6 +1,7 @@
 #include "gtrfx.h"
 
 #include <math.h>
+#include <stdatomic.h>
 #include <string.h>
 
 #include "params.h"
@@ -224,12 +225,63 @@ static void tremolo(GtrFx *g, float *l, float *r, int n, float rate, float depth
     }
 }
 
+/* Nível automático. A guitarra chega da interface com volumes muito
+   diferentes (−25 dBFS ou −6 dBFS no pico, conforme o botão de ganho dela),
+   e com pouco sinal o amp não distorce e os pedais quase não aparecem ao
+   lado do synth. Aqui o nível das palhetadas fortes é seguido devagar e
+   levado a LVL_TARGET:
+   - env: pico de cada palhetada (sobe na hora, desce em ~200 ms);
+   - ref: o nível típico das palhetadas: sobe rápido com uma nota forte
+     (~0,25 s) e desce devagar (~8 s) se você passa a tocar mais leve, e só
+     enquanto toca (no silêncio fica onde está: nada de levantar o ruído).
+     No primeiro 1,5 s tocando ele aprende rápido nos dois sentidos (a
+     interface pode estar 20 dB abaixo do esperado);
+   - o ganho muda suave (~0,3 s), então a dinâmica de uma frase continua.
+   Com ele ligado, o botão Ganho não vale (fica apagado na tela). */
+#define LVL_TARGET 0.35f
+static void auto_level(GtrFx *g, const float *in, float *x, int n)
+{
+    const float rel  = expf(-1.0f / (0.2f * g->sr));
+    const float up   = 1.0f - expf(-1.0f / (0.25f * g->sr));
+    const float down = 1.0f - expf(-1.0f / (8.0f * g->sr));
+    const float learn = 1.0f - expf(-1.0f / (0.3f * g->sr));
+    const float smo  = 1.0f - expf(-1.0f / (0.3f * g->sr));
+    /* "tocando": acima do gate da guitarra (com o mesmo ganho), com folga */
+    const float floor = powf(10.0f, (param_s(P_GTR_GATE) + 6.0f) / 20.0f);
+    if (g->lvl_ref <= 0.0f) { g->lvl_ref = LVL_TARGET; g->lvl_gain = 1.0f; g->lvl_learn = (int)(1.5f * g->sr); }
+    for (int i = 0; i < n; i++) {
+        float a = fabsf(in[i]);
+        g->lvl_env = a > g->lvl_env ? a : g->lvl_env * rel;
+        if (g->lvl_env > floor) {
+            if (g->lvl_learn > 0) { /* aprendendo: segue o pico, sobe e desce rápido */
+                g->lvl_learn--;
+                g->lvl_ref += (g->lvl_env - g->lvl_ref) * (g->lvl_env > g->lvl_ref ? up * 4.0f : learn);
+            } else if (g->lvl_env > g->lvl_ref) g->lvl_ref += (g->lvl_env - g->lvl_ref) * up;
+            else g->lvl_ref += (g->lvl_env - g->lvl_ref) * down;
+        }
+        float want = LVL_TARGET / fmaxf(g->lvl_ref, 1e-4f);
+        want = want < 0.25f ? 0.25f : (want > 24.0f ? 24.0f : want);
+        g->lvl_gain += (want - g->lvl_gain) * smo;
+        x[i] = in[i] * g->lvl_gain;
+    }
+    atomic_store_explicit(&g->lvl_view, g->lvl_gain, memory_order_relaxed);
+}
+
+float gtrfx_auto_gain(const GtrFx *g)
+{
+    return atomic_load_explicit((_Atomic float *)&g->lvl_view, memory_order_relaxed);
+}
+
 void gtrfx_process(GtrFx *g, const float *in, float *l, float *r, int n, float bpm)
 {
     if (n > 64) n = 64;
     float *x = g->mono;
-    const float gain = param_s(P_GTR_GAIN); /* o mesmo ganho de entrada da detecção */
-    for (int i = 0; i < n; i++) x[i] = in[i] * gain;
+    if (param_geti(P_GTR_AUTO)) auto_level(g, in, x, n);
+    else {
+        const float gain = param_s(P_GTR_GAIN); /* manual */
+        for (int i = 0; i < n; i++) x[i] = in[i] * gain;
+        atomic_store_explicit(&g->lvl_view, gain, memory_order_relaxed);
+    }
     if (param_geti(P_GFX_DYN_ON)) dynamics(g, x, n);
     if (param_geti(P_GFX_AMP_ON)) amp(g, x, n);
     else g->amp_type = -1, g->cab_on = 0; /* ao religar, refaz os filtros */

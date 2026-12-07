@@ -143,6 +143,7 @@ static const ParamDef DEFS[P_COUNT] = {
     [P_UNI_WIDTH]   = {"unissono_largura", "Largura", 0, 1, 0.8f, K_LIN, "%", NULL, 0},
     [P_LFO_RETRIG]  = {"lfo_reinicia", "Reinicia", 0, 1, 0, K_BOOL, "", NULL, 0},
     [P_LFO2_RETRIG] = {"lfo2_reinicia", "Reinicia", 0, 1, 0, K_BOOL, "", NULL, 0},
+    [P_GTR_AUTO]    = {"gtr_nivel_auto", "Nível automático", 0, 1, 1, K_BOOL, "", NULL, F_NOPRESET},
     [P_GTR_CHORDS]  = {"gtr_acordes", "Acordes", 0, 1, 0, K_BOOL, "", NULL, F_NOPRESET},
 };
 
@@ -480,6 +481,7 @@ static const char *HELP[P_COUNT] = {
     [P_UNI_WIDTH]    = "Abre as cópias do uníssono entre a esquerda e a direita (0% = tudo no meio, em mono).",
     [P_LFO_RETRIG]   = "Liga: a onda do LFO recomeça a cada nota nova (cada nota faz o mesmo movimento). Desliga: o LFO corre solto.",
     [P_LFO2_RETRIG]  = "Liga: a onda do LFO 2 recomeça a cada nota nova (cada nota faz o mesmo movimento). Desliga: o LFO corre solto.",
+    [P_GTR_AUTO]     = "Acerta sozinho o volume da guitarra que entra nos pedais, pela força com que você toca: os amps distorcem e os efeitos aparecem mesmo com a interface baixa. Desligado, vale o botão Ganho.",
     [P_GTR_CHORDS]   = "Acordes (experimental): como Notas, e quando 2 ou 3 notas soam juntas o synth toca o acorde inteiro, uns 90 ms depois da palhetada. Bends não são seguidos no acorde; uma nota só volta ao normal.",
     [P_UNI_SPREAD]   = "Quanto as cópias do uníssono se desafinam entre si (até meio semitom).",
 };

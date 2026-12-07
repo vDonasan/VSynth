@@ -101,6 +101,7 @@ typedef struct {
     unsigned char chord_streak[12];   /* últimas 4 leituras, um bit cada */
     unsigned char chord_miss[12];
     unsigned char chord_retrig[12];   /* já atacou nesta palhetada */
+    unsigned char chord_heard[12];    /* últimas 4 leituras, um bit cada: o nome apareceu (qualquer força) */
     int           chord_low[12];      /* oitava mais grave vista (a que toca) */
     int           chord_on[12];       /* nota MIDI ligada, ou -1 */
     int           chord_n_on;
