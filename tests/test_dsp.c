@@ -1043,6 +1043,7 @@ static double resp_db(const float *h, int n, double f, double sr)
 static void wav24_write(const char *path, const float *v, int n, int rate)
 {
     FILE *f = fopen(path, "wb");
+    if (!f) return;
     unsigned data = (unsigned)n * 6;
     unsigned char h[44] = {'R','I','F','F'};
     unsigned riff = 36 + data;
@@ -1066,7 +1067,11 @@ static void test_cab_ir(void)
 {
     printf("Teste 5i: caixa por IR\n");
     char dir[256];
-    snprintf(dir, sizeof dir, "%s/vsynth_teste_ir", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp");
+    const char *tmp = getenv("TMPDIR");
+    if (!tmp) tmp = getenv("TEMP");
+    if (!tmp) tmp = getenv("TMP");
+    if (!tmp) tmp = ".";
+    snprintf(dir, sizeof dir, "%s/vsynth_teste_ir", tmp);
 #ifdef _WIN32
     _putenv_s("VSYNTH_DADOS", dir);
 #else
@@ -1110,6 +1115,9 @@ static void test_cab_ir(void)
     memset(w, 0, 120 * sizeof(float));
     for (int i = 120; i < 120 + nw; i++) w[i] *= 0.3f; /* outro volume: é igualado ao carregar */
     wav24_write(path, w, 120 + nw, 44100);
+    FILE *chk = fopen(path, "rb");
+    CHECK(chk != NULL, "não deu para gravar o .wav de teste na pasta de dados");
+    if (chk) fclose(chk);
     int len = SR * 2;
     float *a = calloc(len, sizeof(float)), *b = calloc(len, sizeof(float));
     cab_run(3, a);
