@@ -140,6 +140,11 @@ typedef struct Gui {
     int    calibrating;   /* 1: medindo o ruído; 2: medindo as palhetadas (na thread de áudio) */
     float  calib_noise;
     double calib_start;
+    /* assistente de configuração (dentro das configurações): 0 = fechado */
+    int    wiz;
+    float  wiz_peak;          /* maior nível ouvido na etapa da entrada */
+    int    wiz_notes, wiz_last_note;
+    bool   wiz_tone_played, wiz_calib_done;
 
     /* arrastar pedais */
     int   drag_fx;   /* posição (slot) sendo arrastada, -1 = nenhuma */
@@ -958,6 +963,22 @@ static void draw_tuner(Gui *g, Rectangle r)
     }
 }
 
+/* começa a calibração (botão Calibrar ou assistente) */
+static void calib_begin(Gui *g)
+{
+    Engine *e = g->e;
+    if (g->calibrating) return;
+    if (!PLUGIN && engine_capture_channels(e) == 0) {
+        set_status(g, "Sem entrada de áudio aberta: escolha a entrada da guitarra antes de calibrar.");
+        return;
+    }
+    guitar_calib_start(&e->guitar, 2.0f);
+    g->calibrating = 1;
+    g->calib_start = GetTime();
+    set_status(g, param_geti(P_GTR_AUTO) ? "Calibrando: não toque e deixe as cordas paradas por 2 segundos..."
+                                         : "Calibrando (1/2): não toque e deixe as cordas paradas por 2 segundos...");
+}
+
 static void input_guitar(Gui *g, Rectangle p)
 {
     Engine *e = g->e;
@@ -1003,17 +1024,7 @@ static void input_guitar(Gui *g, Rectangle p)
     if (g->calibrating == 1) snprintf(cl, sizeof cl, tr("Medindo... %d"), (int)ceil(2.0 - (now - g->calib_start)));
     else if (g->calibrating == 2) snprintf(cl, sizeof cl, tr("Toque! %d"), (int)ceil(4.0 - (now - g->calib_start)));
     else snprintf(cl, sizeof cl, "Calibrar");
-    if (ui_button(cb, cl, g->calibrating ? UI_BTN_AMBER : UI_BTN_NORMAL) && !g->calibrating) {
-        if (!PLUGIN && engine_capture_channels(e) == 0)
-            set_status(g, "Sem entrada de áudio aberta: escolha a entrada da guitarra antes de calibrar.");
-        else {
-            guitar_calib_start(&e->guitar, 2.0f);
-            g->calibrating = 1;
-            g->calib_start = now;
-            set_status(g, param_geti(P_GTR_AUTO) ? "Calibrando: não toque e deixe as cordas paradas por 2 segundos..."
-                                                 : "Calibrando (1/2): não toque e deixe as cordas paradas por 2 segundos...");
-        }
-    }
+    if (ui_button(cb, cl, g->calibrating ? UI_BTN_AMBER : UI_BTN_NORMAL) && !g->calibrating) calib_begin(g);
     ui_tooltip(cb, param_geti(P_GTR_AUTO) ? "Com a guitarra parada, acerta o gate pelo ruído da interface (o volume dos pedais já é automático)."
                                           : "Duas etapas: com a guitarra parada, acerta o gate pelo ruído da interface; depois, tocando forte, acerta o Ganho para os pedais.");
     if (g->calibrating == 1) {
@@ -2337,14 +2348,177 @@ static void diag_live(Gui *g)
     }
 }
 
+#ifndef GUI_PLUGIN
+/* Assistente de configuração, aberto pelas configurações. Quatro etapas:
+   saída (som de teste), entrada da guitarra (interface, canal, nível),
+   gate (mede o ruído com as cordas paradas) e teste de notas. */
+#define WIZ_STEPS 4
+static void wiz_open(Gui *g)
+{
+    g->wiz = 1;
+    g->wiz_peak = -120;
+    g->wiz_notes = 0;
+    g->wiz_last_note = -1;
+    g->wiz_tone_played = g->wiz_calib_done = false;
+}
+
+static void wiz_line(const char *t, float x, float *y, Color c)
+{
+    ui_text(t, x, *y, 12.5f, UI_REGULAR, c);
+    *y += 20;
+}
+
+static void draw_wizard(Gui *g, Rectangle r)
+{
+    Engine *e = g->e;
+    float x = r.x + 24, w = r.width - 48, y = r.y + 58;
+    static const char *TITLES[WIZ_STEPS] = {"Saída de áudio", "Entrada da guitarra", "Gate (ruído)", "Teste de notas"};
+    /* etapas no topo */
+    float sw = (w - (WIZ_STEPS - 1) * 6) / WIZ_STEPS;
+    for (int i = 0; i < WIZ_STEPS; i++) {
+        Rectangle b = {x + i * (sw + 6), y, sw, 30};
+        bool cur = g->wiz == i + 1, done = g->wiz > i + 1;
+        ui_rect(b, 8, cur ? C_CYAN_BG : C_WELL);
+        if (cur) ui_rect_lines(b, 8, 1, C_CYAN);
+        char t[64];
+        snprintf(t, sizeof t, "%d. %s", i + 1, tr(TITLES[i]));
+        ui_text_center(t, b, 11.5f, cur ? UI_SEMIBOLD : UI_REGULAR, cur ? C_CYAN_HI : (done ? C_GREEN : C_TEXT2));
+        if (ui_clicked(b)) g->wiz = i + 1;
+    }
+    y += 52;
+    char t[240];
+    if (g->wiz == 1) {
+        ui_text("Onde o som sai", x, y, 15, UI_BOLD, C_TEXT); y += 30;
+        wiz_line("Escolha a placa de som ou interface onde estão os fones ou caixas.", x, &y, C_TEXT2);
+        y += 6;
+        if (ui_dropdown((Rectangle){x, y, w, 34}, g->out_items, &g->out_active, DD_OUT)) apply_audio(g);
+        y += 50;
+        Rectangle tb = {x, y, 200, 38};
+        ui_tooltip(tb, "Toca três notas curtas direto na saída, por cima de tudo.");
+        if (ui_button(tb, "@play Tocar som de teste", UI_BTN_CYAN)) {
+            engine_test_tone(e);
+            g->wiz_tone_played = true;
+        }
+        if (!e->dev_ok) ui_text("O áudio está desligado: escolha outra saída.", x + 216, y + 11, 12.5f, UI_SEMIBOLD, C_RED);
+        else if (g->wiz_tone_played) ui_text("Ouviu três notas? Então a saída está certa.", x + 216, y + 11, 12.5f, UI_REGULAR, C_GREEN);
+        y += 60;
+        wiz_line("Não ouviu nada? Confira o volume do computador e da interface,", x, &y, C_TEXT2);
+        wiz_line("ou escolha outra saída acima.", x, &y, C_TEXT2);
+    } else if (g->wiz == 2) {
+        if (param_geti(P_INPUT_MODE) != 2) param_set(P_INPUT_MODE, 2); /* esta etapa é da guitarra */
+        ui_text("Onde a guitarra entra", x, y, 15, UI_BOLD, C_TEXT); y += 30;
+        wiz_line("Ligue a guitarra na interface e escolha a interface e o canal (entrada 1, 2...).", x, &y, C_TEXT2);
+        y += 6;
+        if (out_is_asio(g)) {
+            ui_rect((Rectangle){x, y, w - 84, 34}, 9, C_WELL);
+            ui_text("A entrada é a do driver ASIO escolhido na saída.", x + 10, y + 9, 12.5f, UI_REGULAR, C_TEXT2);
+        } else if (ui_dropdown((Rectangle){x, y, w - 84, 34}, g->in_items, &g->in_active, DD_IN)) apply_audio(g);
+        if (ui_dropdown((Rectangle){x + w - 76, y, 76, 34}, g->ch_items, &g->in_ch, DD_CH)) atomic_store(&e->cap_channel, g->in_ch);
+        y += 50;
+        float db = atomic_load(&e->guitar.st_db);
+        g->wiz_peak = fmaxf(g->wiz_peak - 0.05f, db); /* cai devagar: dá tempo de ler */
+        wiz_line("Toque uma corda: a barra tem que se mexer.", x, &y, C_TEXT);
+        Rectangle m = {x, y + 4, w, 16};
+        ui_meter(m, 40, clampf((db + 70) / 70, 0, 1), 0.76f, 0.9f);
+        y += 34;
+        if (engine_capture_channels(e) == 0) snprintf(t, sizeof t, "%s", tr("Nenhuma entrada aberta: escolha a interface acima."));
+        else if (g->wiz_peak > -1.5f) snprintf(t, sizeof t, tr("Saturando (%.0f dB): baixe o ganho na própria interface."), g->wiz_peak);
+        else if (g->wiz_peak > -45) snprintf(t, sizeof t, tr("Sinal chegando (pico %.0f dB). Tudo certo."), g->wiz_peak);
+        else if (g->wiz_peak > -65) snprintf(t, sizeof t, tr("Sinal fraco (pico %.0f dB): suba o ganho na interface, ou confira o canal."), g->wiz_peak);
+        else snprintf(t, sizeof t, "%s", tr("Nada chegando ainda. Toque mais forte, ou confira o canal e o cabo."));
+        Color c = g->wiz_peak > -1.5f ? C_RED : (g->wiz_peak > -45 ? C_GREEN : C_AMBER);
+        ui_text(t, x, y, 12.5f, UI_SEMIBOLD, c);
+        y += 34;
+        wiz_line("O volume que entra nos pedais se acerta sozinho (Ganho AUTO).", x, &y, C_TEXT2);
+    } else if (g->wiz == 3) {
+        ui_text("Gate: separar notas de chiado", x, y, 15, UI_BOLD, C_TEXT); y += 30;
+        wiz_line("Toda interface tem um pouco de ruído. O gate ignora o que estiver abaixo dele.", x, &y, C_TEXT2);
+        wiz_line("Abafe as cordas com a mão, não toque, e clique em Medir: leva 2 segundos.", x, &y, C_TEXT2);
+        y += 8;
+        Rectangle cb = {x, y, 160, 38};
+        double now = GetTime();
+        char cl[40];
+        if (g->calibrating == 1) snprintf(cl, sizeof cl, tr("Medindo... %d"), (int)ceil(2.0 - (now - g->calib_start)));
+        else if (g->calibrating == 2) snprintf(cl, sizeof cl, tr("Toque! %d"), (int)ceil(4.0 - (now - g->calib_start)));
+        else snprintf(cl, sizeof cl, "%s", "Medir");
+        if (ui_button(cb, cl, g->calibrating ? UI_BTN_AMBER : UI_BTN_CYAN) && !g->calibrating) {
+            calib_begin(g);
+            g->wiz_calib_done = true;
+        }
+        if (g->wiz_calib_done && !g->calibrating) {
+            snprintf(t, sizeof t, tr("Gate em %.0f dB (ruído da interface: %.0f dB)."), param_get(P_GTR_GATE), g->calib_noise);
+            ui_text(t, x + 176, y + 11, 12.5f, UI_SEMIBOLD, g->calib_noise > -25 ? C_AMBER : C_GREEN);
+        }
+        y += 60;
+        if (g->wiz_calib_done && !g->calibrating && g->calib_noise > -25)
+            wiz_line("Muito ruído: talvez você tenha tocado. Abafe as cordas e meça de novo.", x, &y, C_AMBER);
+    } else {
+        ui_text("Teste: toque notas soltas", x, y, 15, UI_BOLD, C_TEXT); y += 30;
+        wiz_line("Toque uma nota de cada vez. O programa mostra a nota que reconheceu.", x, &y, C_TEXT2);
+        y += 10;
+        float hz = atomic_load(&e->guitar.st_hz);
+        static double seen_t;
+        static char last[12] = "--";
+        if (hz > 0) {
+            int n = (int)lroundf(hz_to_midi(hz));
+            static const char *NM[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+            snprintf(last, sizeof last, "%s%d", NM[((n % 12) + 12) % 12], n / 12 - 1);
+            if (n != g->wiz_last_note) { g->wiz_notes++; g->wiz_last_note = n; }
+            seen_t = GetTime();
+        }
+        bool fresh = GetTime() - seen_t < 0.8;
+        Rectangle nb = {x, y, 180, 90};
+        ui_panel(nb, 14, C_WELL, fresh ? C_CYAN : C_BORDER);
+        ui_text_center(g->wiz_notes ? last : "--", nb, 40, UI_BOLD, fresh ? C_CYAN_HI : C_TEXT2);
+        if (g->wiz_notes >= 3) ui_text("Pronto! As notas estão sendo reconhecidas.", x + 200, y + 26, 13, UI_SEMIBOLD, C_GREEN);
+        else if (g->wiz_notes > 0) {
+            snprintf(t, sizeof t, tr("%d nota(s) reconhecida(s). Toque mais algumas."), g->wiz_notes);
+            ui_text(t, x + 200, y + 26, 12.5f, UI_REGULAR, C_TEXT);
+        } else ui_text("Esperando uma nota...", x + 200, y + 26, 12.5f, UI_REGULAR, C_TEXT2);
+        ui_text("Nota errada ou atrasada? Volte ao gate e meça de novo.", x + 200, y + 50, 12, UI_REGULAR, C_TEXT2);
+        y += 110;
+        wiz_line("Dica: no painel da esquerda, Notas toca o synth pela guitarra; Direto", x, &y, C_TEXT2);
+        wiz_line("usa o som da própria corda (sem atraso); Acordes reconhece acordes.", x, &y, C_TEXT2);
+    }
+    /* navegação */
+    float by = r.y + r.height - 58;
+    DrawRectangle((int)x, (int)by - 14, (int)w, 1, C_BORDER);
+    if (g->wiz > 1 && ui_button((Rectangle){x, by, 110, 36}, "Voltar", UI_BTN_NORMAL)) g->wiz--;
+    if (ui_button((Rectangle){x + w - 250, by, 120, 36}, "Sair", UI_BTN_NORMAL)) g->wiz = 0;
+    if (g->wiz < WIZ_STEPS) {
+        if (ui_button((Rectangle){x + w - 120, by, 120, 36}, "Próximo", UI_BTN_CYAN)) g->wiz++;
+    } else if (ui_button((Rectangle){x + w - 120, by, 120, 36}, "Concluir", UI_BTN_CYAN)) {
+        g->wiz = 0;
+        g->audio_open = false;
+        set_status(g, "Configuração pronta. Bom som!");
+    }
+}
+#endif
+
 static void draw_audio_dialog(Gui *g)
 {
     Rectangle r = audio_rect();
     DrawRectangle(0, 0, UI_W, UI_H, (Color){0, 0, 0, 120});
     ui_shadow(r, 16);
     ui_panel(r, 16, C_PANEL, C_BORDER2);
+#ifndef GUI_PLUGIN
+    if (g->wiz) {
+        ui_caption("ASSISTENTE DE CONFIGURAÇÃO", r.x + 20, r.y + 18, C_TEXT);
+        if (ui_button_icon((Rectangle){r.x + r.width - 40, r.y + 10, 30, 30}, "x", "Fechar")) { g->wiz = 0; g->audio_open = false; }
+        draw_wizard(g, r);
+        if (IsKeyPressed(KEY_ESCAPE)) g->wiz = 0;
+        return;
+    }
+#endif
     ui_caption("CONFIGURAÇÕES DE ÁUDIO", r.x + 20, r.y + 18, C_TEXT);
     if (ui_button_icon((Rectangle){r.x + r.width - 40, r.y + 10, 30, 30}, "x", "Fechar")) g->audio_open = false;
+#ifndef GUI_PLUGIN
+    {
+        Rectangle wb = {r.x + r.width - 40 - 8 - 176, r.y + 10, 176, 30};
+        ui_tooltip(wb, "Passo a passo: saída, entrada da guitarra, gate e teste de notas.");
+        if (ui_button(wb, "@play Assistente", UI_BTN_CYAN)) wiz_open(g);
+    }
+#endif
     float x = r.x + 20, w = r.width - 40;
     ui_text("Saída de áudio", x, r.y + 52, 11, UI_REGULAR, C_TEXT2);
     if (ui_dropdown((Rectangle){x, r.y + 70, w - 44, 34}, g->out_items, &g->out_active, DD_OUT)) apply_audio(g);
@@ -2769,6 +2943,12 @@ int gui_run(Engine *e, const GuiOptions *opt)
     if (opt && opt->start_mode >= 0) param_set(P_INPUT_MODE, (float)opt->start_mode);
     if (opt && opt->start_tab) g->tab = opt->start_tab;
     if (opt && opt->open_audio) g->audio_open = true;
+    if (getenv("VSYNTH_ASSISTENTE")) { /* capturas de tela: abre o assistente numa etapa */
+        g->audio_open = true;
+        wiz_open(g);
+        g->wiz = atoi(getenv("VSYNTH_ASSISTENTE"));
+        if (g->wiz < 1 || g->wiz > WIZ_STEPS) g->wiz = 1;
+    }
     g->last_mode = param_geti(P_INPUT_MODE);
     apply_audio(g);
     apply_midi(g);

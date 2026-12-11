@@ -2240,6 +2240,31 @@ static void test_undo(void)
     CHECK(ok, "desfazer/refazer não voltou os valores certos");
 }
 
+/* som de teste do assistente: toca mesmo com o synth mudo, e para sozinho */
+static void test_test_tone(void)
+{
+    printf("Teste 11: som de teste da saída\n");
+    static Engine e;
+    engine_init(&e, SR);
+    params_init();
+    param_set(P_INPUT_MODE, 2); param_set(P_GTR_BLEND, 1); /* só guitarra: synth mudo */
+    params_smooth_snap();
+    static float in[64], out[128];
+    engine_test_tone(&e);
+    float pk_on = 0, pk_after = 0;
+    for (int b = 0; b < (int)(SR * 1.6f) / 64; b++) {
+        engine_process(&e, in, 1, out, 64);
+        for (int i = 0; i < 128; i++) {
+            if (b * 64 < SR * 1.1f) pk_on = fmaxf(pk_on, fabsf(out[i]));
+            else if (b * 64 > SR * 1.4f) pk_after = fmaxf(pk_after, fabsf(out[i]));
+        }
+    }
+    engine_free(&e);
+    int ok = pk_on > 0.08f && pk_after < 1e-4f;
+    printf("  pico tocando %.2f, depois %.5f %s\n", pk_on, pk_after, ok ? "ok" : "ERRO");
+    CHECK(ok, "som de teste não tocou ou não parou");
+}
+
 int main(void)
 {
     params_init();
@@ -2279,6 +2304,7 @@ int main(void)
     test_looper();
     test_presets();
     test_undo();
+    test_test_tone();
     render_demo();
     printf(failures ? "\n%d falha(s)\n" : "\nTodos os testes passaram.\n", failures);
     return failures ? 1 : 0;

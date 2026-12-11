@@ -102,6 +102,7 @@ int engine_init(Engine *e, float sr)
     atomic_init(&e->beat, 0);
     atomic_init(&e->rec_on, false);
     atomic_init(&e->lat_state, LAT_IDLE);
+    atomic_init(&e->test_tone, 0);
     atomic_init(&e->lat_result, -1);
     for (int i = 0; i < 128; i++) atomic_init(&e->notes_on[i], 0);
     for (int i = 0; i < SCOPE_SIZE; i++) atomic_init(&e->scope[i], 0.0f);
@@ -247,6 +248,33 @@ static void latency_step(Engine *e, const float *in, int ch, float *out, int fra
     }
     default: break;
     }
+}
+
+void engine_test_tone(Engine *e)
+{
+    e->tt_total = (int)(1.2f * e->sr);
+    atomic_store(&e->test_tone, e->tt_total);
+}
+
+static void test_tone_step(Engine *e, float *out, int frames)
+{
+    int left = atomic_load_explicit(&e->test_tone, memory_order_relaxed);
+    if (left <= 0) return;
+    static const double HZ[3] = {440.0, 554.37, 659.26};
+    const int total = e->tt_total, seg = total / 3;
+    int n = frames < left ? frames : left;
+    for (int i = 0; i < n; i++) {
+        int pos = total - left + i, k = pos / seg;
+        if (k > 2) k = 2;
+        int ps = pos - k * seg;
+        float env = fminf(1.0f, ps / (0.005f * e->sr)) * expf(-3.0f * ps / (float)seg);
+        e->tt_phase += HZ[k] / e->sr;
+        if (e->tt_phase >= 1) e->tt_phase -= 1;
+        float v = 0.18f * env * sinf(2.0f * 3.14159265f * (float)e->tt_phase);
+        out[2 * i] += v;
+        out[2 * i + 1] += v;
+    }
+    atomic_store_explicit(&e->test_tone, left - n, memory_order_relaxed);
 }
 
 void engine_ui_event(Engine *e, EventType type, int note, int vel)
@@ -731,6 +759,7 @@ static void engine_process_inner(Engine *e, const float *in, int in_channels, fl
     }
     atomic_store_explicit(&e->scope_pos, sp, memory_order_relaxed);
     latency_step(e, in, in_channels, out, frames);
+    test_tone_step(e, out, frames);
     e->sample_clock += frames;
     atomic_store_explicit(&e->peak, peak, memory_order_relaxed);
 

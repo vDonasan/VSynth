@@ -146,6 +146,13 @@ folder (`%APPDATA%\VirtualSynth\presets` on Windows,
 
 **Language:** the **PT | EN** switch in the top bar changes the whole interface between Portuguese and English, in the app and in the plugin. The first time, it follows your system language. The app remembers the choice in `configuracoes.ini`; the plugin keeps it in `idioma.txt` next to its presets folder, so parameter names in the DAW follow it too (the DAW may need the project reopened to show the new names).
 
+**First time with a guitar?** Open the settings (gear in the top bar) and
+click **Assistente** (Setup assistant). It walks through four steps: the
+audio output (with a test sound), the guitar input (interface, channel and a
+live level meter that says whether the signal is weak or clipping), the gate
+(measures the interface's noise with the strings muted) and a note test that
+shows each note it recognizes. It never opens by itself.
+
 ### 1. Choose the input (left panel)
 
 | Input | What to do |

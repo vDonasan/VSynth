@@ -128,6 +128,10 @@ typedef struct {
     atomic_int    lat_result;  /* amostras entre o clique sair e voltar */
     long long     sample_clock, lat_t0, lat_deadline;
     float         lat_noise;
+    /* som de teste da saída (assistente): amostras que faltam */
+    atomic_int    test_tone;
+    int           tt_total;
+    double        tt_phase;
 
     /* gravação: o callback escreve no anel, a interface grava no disco */
     FloatRing   rec_ring;
@@ -146,6 +150,9 @@ int  engine_init(Engine *e, float sr);
    e espera ele voltar pela entrada (cabo da saída na entrada, ou
    microfone perto do alto-falante). Resultado em lat_result (amostras). */
 void engine_latency_start(Engine *e);
+/* toca um arpejo curto (lá, dó#, mi) direto na saída, por cima de tudo:
+   serve para testar a saída mesmo com o synth mudo */
+void engine_test_tone(Engine *e);
 void engine_free(Engine *e);
 
 /* in: amostras entrelaçadas de captura (ou NULL); out: estéreo entrelaçado */
