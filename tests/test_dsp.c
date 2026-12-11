@@ -21,6 +21,7 @@
 #include "guitar.h"
 #include "looper.h"
 #include "params.h"
+#include "undo.h"
 #include "recorder.h"
 #include "synth.h"
 
@@ -2069,6 +2070,49 @@ static void test_direct_harm_arp(void)
     }
 }
 
+/* desfazer/refazer: um arraste vira um passo; configuração não entra */
+static Undo undo_t;
+static void test_undo(void)
+{
+    printf("Teste 10: desfazer / refazer\n");
+    params_init();
+    Undo *u = &undo_t;
+    float c0 = param_get(P_CUTOFF), r0 = param_get(P_RESONANCE);
+    undo_init(u, "Inicial", 0);
+    /* arrastando o corte em vários quadros: um passo só, ao soltar */
+    double t = 0;
+    for (int i = 1; i <= 10; i++) { param_set(P_CUTOFF, c0 + 100.0f * i); undo_track(u, t += 0.016, true, "Inicial", 0); }
+    for (int i = 0; i < 40; i++) undo_track(u, t += 0.016, false, "Inicial", 0);
+    float c1 = param_get(P_CUTOFF);
+    /* um preset carregado (vários parâmetros e o nome de uma vez) */
+    param_set(P_RESONANCE, r0 + 0.3f);
+    param_set(P_CUTOFF, 300.0f);
+    for (int i = 0; i < 40; i++) undo_track(u, t += 0.016, false, "Baixo", 3);
+    /* configuração do equipamento: não vira passo */
+    param_set(P_GTR_GAIN, 3.0f);
+    for (int i = 0; i < 40; i++) undo_track(u, t += 0.016, false, "Baixo", 3);
+    int ok = 1;
+    const UndoSnap *s = undo_undo(u, "Baixo", 3);
+    ok &= s && !strcmp(s->name, "Inicial") && param_get(P_CUTOFF) == c1 && param_get(P_RESONANCE) == r0;
+    ok &= param_get(P_GTR_GAIN) == 3.0f; /* configuração fica como está */
+    s = undo_undo(u, "Inicial", 0);
+    ok &= s && param_get(P_CUTOFF) == c0;
+    ok &= undo_undo(u, "Inicial", 0) == NULL;
+    s = undo_redo(u, "Inicial", 0);
+    ok &= s && param_get(P_CUTOFF) == c1;
+    s = undo_redo(u, "Inicial", 0);
+    ok &= s && !strcmp(s->name, "Baixo") && s->preset == 3 && param_get(P_CUTOFF) == 300.0f;
+    ok &= undo_redo(u, "Baixo", 3) == NULL;
+    /* mudar algo depois de desfazer apaga o refazer */
+    undo_undo(u, "Baixo", 3);
+    param_set(P_RESONANCE, r0 + 0.1f);
+    ok &= undo_redo(u, "Inicial", 0) == NULL && fabsf(param_get(P_RESONANCE) - (r0 + 0.1f)) < 1e-4f;
+    s = undo_undo(u, "Inicial", 0);
+    ok &= s && param_get(P_RESONANCE) == r0 && param_get(P_CUTOFF) == c1;
+    printf("  arraste = 1 passo, preset = 1 passo com o nome, configuração fora, refazer some depois de mexer %s\n", ok ? "ok" : "ERRO");
+    CHECK(ok, "desfazer/refazer não voltou os valores certos");
+}
+
 int main(void)
 {
     params_init();
@@ -2106,6 +2150,7 @@ int main(void)
     test_latency_meter();
     test_looper();
     test_presets();
+    test_undo();
     render_demo();
     printf(failures ? "\n%d falha(s)\n" : "\nTodos os testes passaram.\n", failures);
     return failures ? 1 : 0;

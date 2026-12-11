@@ -129,7 +129,9 @@ folder (`%APPDATA%\VirtualSynth\presets` on Windows,
   Pedals presets are guitar sounds (clean, blues, crunch, solo lead, modern
   heavy, fuzz, surf, ambient); Guitar presets layer the guitar and the synth
 - **More:** WAV recording, tuner, oscilloscope, MIDI learn, sustain pedal,
-  tap tempo, full screen (F1), tooltips on every control, Portuguese or
+  tap tempo, full screen (F1), undo/redo of knob and preset changes
+  (Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y; Cmd on macOS; a whole knob drag or
+  preset load is one step), tooltips on every control, Portuguese or
   English interface, and settings remembered between sessions
 - **Low latency:** buffers from 32 samples, exclusive mode (WASAPI), ASIO
   drivers on Windows and a real round-trip latency meter

@@ -814,5 +814,9 @@ const I18nPair I18N_EN[] = {
     {"Overdrive: quanto distorce. Boost: quanto aumenta o sinal (até +20 dB).", "Overdrive: how much it distorts. Boost: how much it raises the signal (up to +20 dB)."},
     {"Mais escuro à esquerda, mais brilhante à direita.", "Darker to the left, brighter to the right."},
     {"Volume na saída do pedal. Antes de um amp com ganho, mais nível = mais distorção no amp.", "Volume at the pedal's output. Before an amp with gain, more level = more distortion in the amp."},
+    {"Desfeito (Ctrl+Shift+Z refaz)", "Undone (Ctrl+Shift+Z redoes)"},
+    {"Refeito", "Redone"},
+    {"Nada para desfazer", "Nothing to undo"},
+    {"Nada para refazer", "Nothing to redo"},
 };
 const int I18N_EN_COUNT = (int)(sizeof I18N_EN / sizeof I18N_EN[0]);

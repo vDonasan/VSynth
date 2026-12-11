@@ -26,6 +26,7 @@
 #include "pitch.h"
 #include "recorder.h"
 #include "ui.h"
+#include "undo.h"
 #include "version.h"
 #ifndef GUI_PLUGIN
 #include "update.h"
@@ -74,6 +75,8 @@ typedef struct Gui {
     char preset_items[8192];
     char user_presets[MAX_USER_PRESETS][128];
     int  n_user, preset_active;
+    Undo undo;                /* Ctrl+Z / Ctrl+Shift+Z */
+    bool undo_ready;
     char preset_name[64];
     int  user_cat[MAX_USER_PRESETS];
     bool save_open;
@@ -534,6 +537,8 @@ static void handle_keyboard(Gui *g)
 {
     Engine *e = g->e;
     if (ui_typing() || g->save_open || g->audio_open || g->browser_open) return; /* digitando ou numa janela: as teclas não tocam */
+    if (IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL) || IsKeyDown(KEY_LEFT_SUPER))
+        return; /* atalho (Ctrl+Z...): não toca nota */
     int base = 12 * (param_geti(P_KEYS_OCTAVE) + 1);
     for (int i = 0; i < NKEYS; i++) {
         if (IsKeyPressed(KEYMAP[i].key)) {
@@ -2554,6 +2559,34 @@ static void draw_status_bar(Gui *g)
 
 /* Um quadro da interface: o app chama no seu laço; o plugin, a cada
    redesenho da janela que a DAW deu. */
+/* desfazer / refazer: Ctrl+Z, Ctrl+Shift+Z ou Ctrl+Y (Cmd no Mac) */
+static void handle_undo(Gui *g)
+{
+    if (!g->undo_ready) {
+        undo_init(&g->undo, g->preset_name, g->preset_active);
+        g->undo_ready = true;
+    }
+    bool mod = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL) || IsKeyDown(KEY_LEFT_SUPER);
+    bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+    if (mod && !ui_typing() && !g->save_open) {
+        int dir = 0;
+        if (IsKeyPressed(KEY_Z)) dir = shift ? 1 : -1;
+        else if (IsKeyPressed(KEY_Y)) dir = 1;
+        if (dir) {
+            const UndoSnap *s = dir < 0 ? undo_undo(&g->undo, g->preset_name, g->preset_active)
+                                        : undo_redo(&g->undo, g->preset_name, g->preset_active);
+            if (s) {
+                snprintf(g->preset_name, sizeof g->preset_name, "%s", s->name);
+                g->preset_active = s->preset;
+                set_status(g, dir < 0 ? "Desfeito (Ctrl+Shift+Z refaz)" : "Refeito");
+            } else {
+                set_status(g, dir < 0 ? "Nada para desfazer" : "Nada para refazer");
+            }
+        }
+    }
+    undo_track(&g->undo, GetTime(), IsMouseButtonDown(MOUSE_BUTTON_LEFT), g->preset_name, g->preset_active);
+}
+
 static void gui_frame(Gui *g)
 {
     diag_live(g);
@@ -2610,6 +2643,7 @@ static void gui_frame(Gui *g)
     }
     draw_scope(g, (Rectangle){12, 572, 1256, 46});
     draw_piano(g, (Rectangle){12, 634, 1256, 130});
+    handle_undo(g);
     draw_status_bar(g);
     ui_modal_content();
     if (g->save_open) draw_save_popup(g);
