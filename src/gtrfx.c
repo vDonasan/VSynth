@@ -2,9 +2,14 @@
 
 #include <math.h>
 #include <stdatomic.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
+#include "cab_irs.h"
 #include "params.h"
+#include "userdir.h"
 
 #define PI_F 3.14159265358979f
 
@@ -100,10 +105,29 @@ int gtrfx_init(GtrFx *g, float sr)
     g->od_tone_set = g->od_type_set = g->od_drive_set = -1;
     bq_set(&g->inter_hp, BQ_HP, 140.0f, 0.7f, 0, 2.0f * sr);
     bq_set(&g->inter_lp, BQ_LP, 6500.0f, 0.7f, 0, 2.0f * sr);
+    g->ir = calloc(GTRFX_IR_MAX, sizeof(float));
+    g->ir_hist = calloc(2 * GTRFX_IR_MAX, sizeof(float));
+    g->user_ir = calloc(GTRFX_IR_MAX, sizeof(float));
+    if (!g->ir || !g->ir_hist || !g->user_ir) return -1;
+    g->ir_loaded = -1;
+    /* a IR do usuário fica numa pasta só, compartilhada pelo app e plugins */
+    char path[1024];
+    if (user_ir_path(path, sizeof path) == 0) {
+        FILE *f = fopen(path, "rb");
+        if (f) {
+            fclose(f);
+            gtrfx_load_user_ir(g, path);
+        }
+    }
     return 0;
 }
 
-void gtrfx_free(GtrFx *g) { fx_free(&g->fx); }
+void gtrfx_free(GtrFx *g)
+{
+    fx_free(&g->fx);
+    free(g->ir); free(g->ir_hist); free(g->user_ir);
+    g->ir = g->ir_hist = g->user_ir = NULL;
+}
 
 void gtrfx_reset(GtrFx *g)
 {
@@ -118,6 +142,7 @@ void gtrfx_reset(GtrFx *g)
     for (int i = 0; i < 2; i++) { bq_clear(&g->od_up[i]); bq_clear(&g->od_down[i]); }
     g->dc_x = g->dc_y = 0;
     g->trem_phase = 0;
+    if (g->ir_hist) memset(g->ir_hist, 0, 2 * GTRFX_IR_MAX * sizeof(float));
 }
 
 /* refaz os filtros do amp quando o tipo, o equalizador ou a caixa mudam */
@@ -182,6 +207,211 @@ static void dynamics(GtrFx *g, float *x, int n)
     }
 }
 
+/* ------------------------------------------------------------------ */
+/* Caixa por IR                                                        */
+/* ------------------------------------------------------------------ */
+#define PI_D 3.14159265358979323846
+
+int gtrfx_resample_ir(const float *in, int n, float sr_in, float *out, int max, float sr_out)
+{
+    if (n <= 0 || max <= 0) return 0;
+    if (fabsf(sr_in - sr_out) < 0.5f) {
+        int m = n < max ? n : max;
+        memcpy(out, in, sizeof(float) * (size_t)m);
+        return m;
+    }
+    const double ratio = (double)sr_in / sr_out;            /* amostras de entrada por saída */
+    const double fc = ratio > 1.0 ? 1.0 / ratio : 1.0;      /* ao baixar a taxa, filtra antes */
+    const int W = 16;                                       /* cruzamentos de zero de cada lado */
+    const double half = W / fc;
+    int m = (int)ceil(n / ratio);
+    if (m > max) m = max;
+    for (int i = 0; i < m; i++) {
+        double t = i * ratio, acc = 0;
+        int k0 = (int)ceil(t - half), k1 = (int)floor(t + half);
+        if (k0 < 0) k0 = 0;
+        if (k1 > n - 1) k1 = n - 1;
+        for (int k = k0; k <= k1; k++) {
+            double d = (t - k) * fc, s = fabs(d) < 1e-9 ? 1.0 : sin(PI_D * d) / (PI_D * d);
+            double w = 0.5 + 0.5 * cos(PI_D * (t - k) / half); /* Hann */
+            acc += in[k] * fc * s * w;
+        }
+        out[i] = (float)(acc * ratio); /* mesmo ganho em frequência */
+    }
+    return m;
+}
+
+/* potência média da resposta de 100 Hz a 5 kHz (48 pontos em escala log) */
+static double ir_power(const float *h, int n, float sr)
+{
+    double acc = 0;
+    for (int j = 0; j < 48; j++) {
+        double f = 100.0 * pow(50.0, j / 47.0), w = 2 * PI_D * f / sr, re = 0, im = 0;
+        for (int k = 0; k < n; k++) { re += h[k] * cos(w * k); im -= h[k] * sin(w * k); }
+        acc += re * re + im * im;
+    }
+    return acc / 48;
+}
+
+/* coloca a IR (já na taxa do áudio) no convolvedor, de trás para frente */
+static void ir_install(GtrFx *g, const float *h, int n)
+{
+    for (int i = 0; i < n; i++) g->ir[n - 1 - i] = h[i];
+    g->ir_len = n;
+}
+
+/* escolhe a IR de acordo com P_GFX_CAB_TYPE; devolve 1 se a caixa é por IR */
+static int cab_prepare(GtrFx *g)
+{
+    const int type = param_geti(P_GFX_CAB_TYPE);
+    if (type <= 0 || !g->ir) return 0;
+    if (type <= CAB_IR_COUNT) {
+        if (g->ir_loaded != type) {
+            const CabIr *c = &CAB_IRS[type - 1];
+            /* reamostra direto no buffer do convolvedor e depois inverte */
+            int n = gtrfx_resample_ir(c->v, c->len, CAB_IR_RATE, g->ir_hist + GTRFX_IR_MAX, GTRFX_IR_MAX, g->sr);
+            ir_install(g, g->ir_hist + GTRFX_IR_MAX, n);
+            memset(g->ir_hist, 0, 2 * GTRFX_IR_MAX * sizeof(float));
+            g->ir_loaded = type;
+        }
+        return 1;
+    }
+    /* Sua IR */
+    int v = atomic_load_explicit(&g->user_ver, memory_order_acquire);
+    if (g->ir_loaded == 1000 && v == g->user_seen) return 1;
+    if (v & 1) return g->ir_loaded == 1000; /* sendo escrita: tenta no próximo bloco */
+    int n = g->user_len;
+    if (n <= 0) { /* nenhuma carregada: usa a 4x12 */
+        if (g->ir_loaded != 1) {
+            int m = gtrfx_resample_ir(CAB_IRS[0].v, CAB_IRS[0].len, CAB_IR_RATE, g->ir_hist + GTRFX_IR_MAX, GTRFX_IR_MAX, g->sr);
+            ir_install(g, g->ir_hist + GTRFX_IR_MAX, m);
+            memset(g->ir_hist, 0, 2 * GTRFX_IR_MAX * sizeof(float));
+            g->ir_loaded = 1;
+        }
+        g->user_seen = v;
+        return 1;
+    }
+    float *tmp = g->ir_hist + GTRFX_IR_MAX; /* área livre até zerar o histórico */
+    memcpy(tmp, g->user_ir, sizeof(float) * (size_t)n);
+    if (atomic_load_explicit(&g->user_ver, memory_order_acquire) != v) return g->ir_loaded > 0;
+    ir_install(g, tmp, n);
+    memset(g->ir_hist, 0, 2 * GTRFX_IR_MAX * sizeof(float));
+    g->ir_loaded = 1000;
+    g->user_seen = v;
+    return 1;
+}
+
+static inline float ir_run(GtrFx *g, float x)
+{
+    const int L = g->ir_len, p = g->ir_pos;
+    g->ir_hist[p] = g->ir_hist[p + GTRFX_IR_MAX] = x;
+    const float *h = g->ir, *s = g->ir_hist + p + GTRFX_IR_MAX - L + 1;
+    float a0 = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0, a6 = 0, a7 = 0;
+    int i = 0;
+    for (; i + 8 <= L; i += 8) {
+        a0 += h[i] * s[i];         a1 += h[i + 1] * s[i + 1];
+        a2 += h[i + 2] * s[i + 2]; a3 += h[i + 3] * s[i + 3];
+        a4 += h[i + 4] * s[i + 4]; a5 += h[i + 5] * s[i + 5];
+        a6 += h[i + 6] * s[i + 6]; a7 += h[i + 7] * s[i + 7];
+    }
+    for (; i < L; i++) a0 += h[i] * s[i];
+    g->ir_pos = p + 1 == GTRFX_IR_MAX ? 0 : p + 1;
+    return ((a0 + a1) + (a2 + a3)) + ((a4 + a5) + (a6 + a7));
+}
+
+/* lê um .wav simples: devolve as amostras do 1º canal (malloc) e a taxa */
+static float *wav_read(const char *path, int max_frames, int *frames, float *rate)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    unsigned char hd[12];
+    float *out = NULL;
+    int fmt = 0, ch = 0, bits = 0;
+    unsigned sr = 0;
+    if (fread(hd, 1, 12, f) != 12 || memcmp(hd, "RIFF", 4) || memcmp(hd + 8, "WAVE", 4)) goto done;
+    for (;;) {
+        unsigned char c[8];
+        if (fread(c, 1, 8, f) != 8) break;
+        unsigned len = c[4] | c[5] << 8 | c[6] << 16 | (unsigned)c[7] << 24;
+        if (!memcmp(c, "fmt ", 4)) {
+            unsigned char b[40] = {0};
+            unsigned rd = len < 40 ? len : 40;
+            if (fread(b, 1, rd, f) != rd) break;
+            if (len > rd) fseek(f, (long)(len - rd), SEEK_CUR);
+            fmt = b[0] | b[1] << 8;
+            ch = b[2] | b[3] << 8;
+            sr = b[4] | b[5] << 8 | b[6] << 16 | (unsigned)b[7] << 24;
+            bits = b[14] | b[15] << 8;
+            if (fmt == 0xFFFE && rd >= 26) fmt = b[24] | b[25] << 8; /* WAVE_FORMAT_EXTENSIBLE */
+        } else if (!memcmp(c, "data", 4)) {
+            if (!ch || !sr || (fmt != 1 && fmt != 3)) break;
+            int bps = bits / 8;
+            if (bps < 1 || bps > 4 || (fmt == 3 && bps != 4)) break;
+            int n = (int)(len / (unsigned)(bps * ch));
+            if (n > max_frames) n = max_frames;
+            out = malloc(sizeof(float) * (size_t)(n > 0 ? n : 1));
+            unsigned char *raw = malloc((size_t)bps * ch);
+            if (!out || !raw) { free(out); free(raw); out = NULL; break; }
+            int got = 0;
+            for (; got < n; got++) {
+                if (fread(raw, (size_t)bps, (size_t)ch, f) != (size_t)ch) break;
+                float v;
+                if (fmt == 3) memcpy(&v, raw, 4);
+                else if (bps == 1) v = (raw[0] - 128) / 128.0f;
+                else if (bps == 2) v = (int16_t)(raw[0] | raw[1] << 8) / 32768.0f;
+                else if (bps == 3) v = (float)((int32_t)((unsigned)raw[0] << 8 | (unsigned)raw[1] << 16 | (unsigned)raw[2] << 24) >> 8) / 8388608.0f;
+                else v = (float)(int32_t)((unsigned)raw[0] | (unsigned)raw[1] << 8 | (unsigned)raw[2] << 16 | (unsigned)raw[3] << 24) / 2147483648.0f;
+                out[got] = v;
+            }
+            free(raw);
+            *frames = got;
+            *rate = (float)sr;
+            break;
+        } else {
+            fseek(f, (long)(len + (len & 1)), SEEK_CUR);
+        }
+    }
+done:
+    fclose(f);
+    return out;
+}
+
+int gtrfx_load_user_ir(GtrFx *g, const char *path)
+{
+    if (!g->user_ir) return -1;
+    int n = 0;
+    float rate = 0;
+    float *raw = wav_read(path, 192000, &n, &rate); /* no máximo 1 s do arquivo */
+    if (!raw) return -2;
+    /* tira o silêncio do começo (atrasaria o som), deixando 8 amostras */
+    float pk = 0;
+    for (int i = 0; i < n; i++) pk = fmaxf(pk, fabsf(raw[i]));
+    if (n < 8 || pk < 1e-6f) { free(raw); return -3; }
+    int start = 0;
+    while (start < n && fabsf(raw[start]) < 0.01f * pk) start++;
+    start = start > 8 ? start - 8 : 0;
+    float *h = malloc(sizeof(float) * GTRFX_IR_MAX);
+    if (!h) { free(raw); return -1; }
+    int m = gtrfx_resample_ir(raw + start, n - start, rate, h, GTRFX_IR_MAX, g->sr);
+    free(raw);
+    /* corta as pontas longas com um fade curto e iguala o volume */
+    int fade = m / 16 < 64 ? m / 16 : 64;
+    for (int i = 0; i < fade; i++) h[m - 1 - i] *= (float)i / fade;
+    double pw = ir_power(h, m, g->sr);
+    if (pw < 1e-12) { free(h); return -3; }
+    float k = (float)(1.0 / sqrt(pw));
+    for (int i = 0; i < m; i++) h[i] *= k;
+    /* entrega ao áudio: versão ímpar enquanto escreve */
+    atomic_fetch_add_explicit(&g->user_ver, 1, memory_order_acq_rel);
+    memcpy(g->user_ir, h, sizeof(float) * (size_t)m);
+    g->user_len = m;
+    atomic_fetch_add_explicit(&g->user_ver, 1, memory_order_acq_rel);
+    free(h);
+    return m;
+}
+
+int gtrfx_user_ir_len(GtrFx *g) { return g->user_len; }
+
 static void amp(GtrFx *g, float *x, int n)
 {
     const int type = param_geti(P_GFX_AMP_TYPE) & 3;
@@ -199,6 +429,7 @@ static void amp(GtrFx *g, float *x, int n)
     const float ref_rms = sqrtf(acc / 16.0f), want = REF_IN * 0.7071f * VOICE[type].trim;
     const float makeup = want / fmaxf(ref_rms, 1e-4f) * powf(10.0f, param_s(P_GFX_AMP_VOL) / 20.0f);
     const float dc = 1.0f - 2.0f * PI_F * 10.0f / g->sr;
+    const int use_ir = g->cab_on && cab_prepare(g);
     for (int i = 0; i < n; i++) {
         float in = bq(&g->pre_peak, bq(&g->pre_hp, x[i])) * drive;
         float y = 0;
@@ -214,7 +445,8 @@ static void amp(GtrFx *g, float *x, int n)
         g->dc_x = y;
         g->dc_y = out;
         out = bq(&g->tone[2], bq(&g->tone[1], bq(&g->tone[0], out)));
-        if (g->cab_on)
+        if (use_ir) out = ir_run(g, out);
+        else if (g->cab_on)
             for (int c = 0; c < 6; c++) out = bq(&g->cab[c], out);
         x[i] = out * makeup;
     }
@@ -222,10 +454,11 @@ static void amp(GtrFx *g, float *x, int n)
 
 /* Drive / boost, antes do amp.
    Overdrive (no espírito do pedal verde clássico): os graves mais fundos
-   saem antes de distorcer (passa-alta em 300 Hz), então a distorção fica
+   saem antes de distorcer (passa-alta em 220 Hz), então a distorção fica
    nos médios e não embola; ceifa suave (tanh), 2x sobreamostrado; um pouco
    do sinal limpo volta somado (define a nota); depois um passa-baixa de tom.
-   O volume é medido numa nota típica (330 Hz, nível REF_IN) sempre que o
+   O volume é medido numa nota grave típica (110 Hz com harmônicos, já
+   caindo: metade do nível REF_IN) sempre que o
    Drive muda, para sair igual ao pedal desligado com Nível 0 dB.
    Boost: ganho limpo de 0 a +20 dB, com o tom como prateleira de agudos. */
 static float od_core(GtrFx *g, Biquad *hp, Biquad *up, Biquad *down, float x, float drive)
@@ -237,7 +470,7 @@ static float od_core(GtrFx *g, Biquad *hp, Biquad *up, Biquad *down, float x, fl
         if (k == 0) y = d;
     }
     (void)g;
-    return y + 0.15f * x;
+    return y + 0.3f * x;
 }
 
 static void overdrive(GtrFx *g, float *x, int n)
@@ -248,7 +481,7 @@ static void overdrive(GtrFx *g, float *x, int n)
     if (fabsf(tone - g->od_tone_set) > 0.005f || (float)type != g->od_type_set) {
         if (type == 0) bq_set(&g->od_tone, BQ_LP, 900.0f * powf(7.0f, tone), 0.7f, 0, g->sr); /* 0,9 .. 6,3 kHz */
         else bq_set(&g->od_tone, BQ_HIGHSHELF, 2500.0f, 0.7f, -6.0f + 12.0f * tone, g->sr);  /* -6 .. +6 dB */
-        bq_set(&g->od_hp, BQ_HP, 300.0f, 0.6f, 0, g->sr);
+        bq_set(&g->od_hp, BQ_HP, 220.0f, 0.6f, 0, g->sr);
         g->od_tone_set = tone;
         g->od_type_set = (float)type;
     }
@@ -263,10 +496,11 @@ static void overdrive(GtrFx *g, float *x, int n)
         Biquad hp = g->od_hp, up[2] = {g->od_up[0], g->od_up[1]}, down[2] = {g->od_down[0], g->od_down[1]};
         bq_clear(&hp);
         for (int i = 0; i < 2; i++) { bq_clear(&up[i]); bq_clear(&down[i]); }
-        const int N = (int)(g->sr * 0.05f), skip = N / 2;
+        const int N = (int)(g->sr * 0.08f), skip = N / 2;
         double ei = 0, eo = 0;
         for (int i = 0; i < N; i++) {
-            float s = REF_IN * sinf(2.0f * PI_F * 330.0f * (float)i / g->sr);
+            const float ph = 2.0f * PI_F * 110.0f * (float)i / g->sr; /* nota grave com harmônicos */
+            float s = REF_IN * 0.3f * (sinf(ph) + 0.6f * sinf(2 * ph) + 0.35f * sinf(3 * ph) + 0.2f * sinf(4 * ph));
             float y = od_core(g, &hp, up, down, s, drive);
             if (i >= skip) { ei += (double)s * s; eo += (double)y * y; }
         }

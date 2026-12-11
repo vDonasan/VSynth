@@ -384,8 +384,15 @@ the same interface for both, or ASIO, is still the lowest-latency setup.
     level 0 dB the overdrive comes out at about the same volume as off.
   - **Amp:** **Limpo** (Clean), **Crunch**, **Lead** or **Fuzz**, with
     **Ganho** (gain), **Volume**, **Graves/Médios/Agudos** (bass/mid/treble)
-    and **Caixa** (cabinet simulation; turn it off to feed a real amp). Each
-    type comes out at about the clean guitar's volume.
+    and **Caixa** (cabinet; turn it off to feed a real amp). Each type comes
+    out at about the clean guitar's volume. The list under the knobs picks
+    the cabinet: **Clássica** (filters) or a recording of a real cabinet
+    (impulse response): 4x12 (versatile), Twin (clean), AC30 (crunch),
+    Bassman (blues), Marshall (rock), Mesa (heavy), 1x12 (lead). All come
+    out at the same volume. **Sua IR** (Your IR): drag any cabinet IR
+    `.wav` onto the app window; it is copied to the user data folder
+    (`%APPDATA%\VirtualSynth`, `~/Library/Application Support/Virtual
+    Synth` or `~/.local/share/VirtualSynth`), so the plugins use it too.
   - **Modulação** (Modulation): chorus, phaser or tremolo.
   - **Delay** (free or in time with the BPM) and **Reverb**.
 
@@ -510,6 +517,9 @@ src/
   params.c      table of all parameters, tooltips, presets
   synth.c       voices, oscillators, filter, envelopes, modulation matrix
   fx.c          distortion, chorus, phaser, delay, reverb (Freeverb)
+  cab_irs.c     bundled guitar cabinet impulse responses (from Guitarix)
+  userdir.c     user data folder shared by the app and the plugins
+  undo.c        undo/redo snapshots of the sound parameters
   gtrfx.c       the guitar's own pedals: gate, compressor, overdrive/boost, amp (2x
                 oversampled) with tone stack and cabinet, modulation,
                 delay, reverb
@@ -625,4 +635,7 @@ GPLv3 (see `LICENSE`). ASIO support uses the Steinberg ASIO SDK under its
 GPLv3 license option, which requires the whole program to be GPLv3 as well.
 ASIO is a registered trademark of Steinberg Media Technologies GmbH.
 The Inter font is under the SIL Open Font License
-(`assets/fonts/OFL-Inter.txt`).
+(`assets/fonts/OFL-Inter.txt`). The bundled cabinet impulse responses
+(`src/cab_irs.c`) come from [Guitarix](https://github.com/brummer10/guitarix)
+(Hermann Meyer, James Warden, Andreas Degert, Pete Shorthose), GPL 2 or
+later; here only their volume was evened out.

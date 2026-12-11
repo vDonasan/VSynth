@@ -22,6 +22,9 @@
 #include "looper.h"
 #include "params.h"
 #include "undo.h"
+#include "cab_irs.h"
+#include "gtrfx.h"
+#include "userdir.h"
 #include "recorder.h"
 #include "synth.h"
 
@@ -1002,6 +1005,130 @@ static void test_overdrive(void)
     ok = cb < ca - 1.0f;
     printf("  boost +20 dB antes do Crunch: pico/RMS %.1f -> %.1f dB (mais distorção) %s\n", ca, cb, ok ? "ok" : "ERRO");
     CHECK(ok, "boost não fez o amp distorcer mais");
+}
+
+/* Caixa por IR. Para cada caixa que vem com o programa: o volume fica
+   perto da caixa clássica (filtros). A reamostragem mantém a resposta.
+   Sua IR: um .wav (44,1 kHz, 24 bits, estéreo, com silêncio no começo) na
+   pasta de dados é lido ao iniciar e soa igual à mesma IR embutida. */
+static float cab_run(int type, float *o_copy)
+{
+    int len = SR * 2;
+    float *x = calloc(len, sizeof(float)), *o = calloc(len, sizeof(float));
+    rg_seed = 3;
+    rg_string(x, len, SR / 10, 45, 0.18f, 1.0f, SR, 0.25f);
+    rg_string(x, len, SR, 57, 0.18f, 1.0f, SR, 0.25f);
+    params_init();
+    param_set(P_INPUT_MODE, 2); param_set(P_GTR_BLEND, 1); param_set(P_MASTER, 1);
+    param_set(P_GFX_DYN_ON, 0); param_set(P_GFX_MOD_ON, 0); param_set(P_GFX_DLY_ON, 0); param_set(P_GFX_REV_ON, 0);
+    param_set(P_GFX_AMP_ON, 1); param_set(P_GFX_AMP_TYPE, 1); param_set(P_GFX_CAB, 1);
+    param_set(P_GFX_CAB_TYPE, (float)type);
+    params_smooth_snap();
+    run_engine_gtr(x, len, o);
+    double e = 0;
+    int bad = 0;
+    for (int i = 0; i < len; i++) { e += (double)o[i] * o[i]; if (!isfinite(o[i])) bad = 1; }
+    if (o_copy) memcpy(o_copy, o, sizeof(float) * len);
+    free(x); free(o);
+    return bad ? -1.0f : (float)sqrt(e / len);
+}
+
+static double resp_db(const float *h, int n, double f, double sr)
+{
+    double re = 0, im = 0;
+    for (int k = 0; k < n; k++) { re += h[k] * cos(2 * M_PI * f * k / sr); im -= h[k] * sin(2 * M_PI * f * k / sr); }
+    return 10 * log10(re * re + im * im + 1e-20);
+}
+
+static void wav24_write(const char *path, const float *v, int n, int rate)
+{
+    FILE *f = fopen(path, "wb");
+    unsigned data = (unsigned)n * 6;
+    unsigned char h[44] = {'R','I','F','F'};
+    unsigned riff = 36 + data;
+    memcpy(h + 4, &riff, 4); memcpy(h + 8, "WAVEfmt ", 8);
+    unsigned v16 = 16; memcpy(h + 16, &v16, 4);
+    h[20] = 1; h[22] = 2;
+    memcpy(h + 24, &rate, 4);
+    unsigned br = (unsigned)rate * 6; memcpy(h + 28, &br, 4);
+    h[32] = 6; h[34] = 24;
+    memcpy(h + 36, "data", 4); memcpy(h + 40, &data, 4);
+    fwrite(h, 1, 44, f);
+    for (int i = 0; i < n; i++) {
+        int q = (int)lrintf(v[i] * 8388607.0f);
+        unsigned char b[6] = {(unsigned char)q, (unsigned char)(q >> 8), (unsigned char)(q >> 16), 0, 0, 0}; /* direita em silêncio */
+        fwrite(b, 1, 6, f);
+    }
+    fclose(f);
+}
+
+static void test_cab_ir(void)
+{
+    printf("Teste 5i: caixa por IR\n");
+    char dir[256];
+    snprintf(dir, sizeof dir, "%s/vsynth_teste_ir", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp");
+#ifdef _WIN32
+    _putenv_s("VSYNTH_DADOS", dir);
+#else
+    setenv("VSYNTH_DADOS", dir, 1);
+#endif
+    char path[400];
+    user_ir_path(path, sizeof path);
+    remove(path);
+
+    /* reamostragem: 48 -> 44,1 e 96 kHz mantém a resposta até 8 kHz */
+    static float r44[GTRFX_IR_MAX], r96[GTRFX_IR_MAX];
+    const CabIr *c = &CAB_IRS[0];
+    int n44 = gtrfx_resample_ir(c->v, c->len, 48000, r44, GTRFX_IR_MAX, 44100);
+    int n96 = gtrfx_resample_ir(c->v, c->len, 48000, r96, GTRFX_IR_MAX, 96000);
+    double worst = 0;
+    for (double f = 100; f <= 8000; f *= 1.25) {
+        double a = resp_db(c->v, c->len, f, 48000);
+        worst = fmax(worst, fabs(resp_db(r44, n44, f, 44100) - a));
+        worst = fmax(worst, fabs(resp_db(r96, n96, f, 96000) - a));
+    }
+    int ok = worst < 0.5;
+    printf("  reamostragem 48 -> 44,1 / 96 kHz: maior diferença até 8 kHz %.2f dB %s\n", worst, ok ? "ok" : "ERRO");
+    CHECK(ok, "reamostragem da IR mudou a resposta");
+
+    static const char *NAMES[] = {"Clássica", "4x12", "Twin", "AC30", "Bassman", "Marshall", "Mesa", "1x12"};
+    float ref = cab_run(0, NULL);
+    printf("  volume em relação à clássica:");
+    ok = ref > 0;
+    for (int t = 1; t <= CAB_IR_COUNT; t++) {
+        float r = cab_run(t, NULL);
+        float db = r > 0 ? 20.0f * log10f(r / ref) : -99.0f;
+        printf(" %s %+.1f", NAMES[t], db);
+        ok &= r > 0 && fabsf(db) < 4.0f;
+    }
+    printf(" dB %s\n", ok ? "ok" : "ERRO");
+    CHECK(ok, "alguma caixa por IR com volume muito diferente (ou NaN)");
+
+    /* Sua IR: a AC30 gravada em 44,1 kHz/24 bits com 120 amostras de silêncio */
+    static float w[GTRFX_IR_MAX + 200];
+    int nw = gtrfx_resample_ir(CAB_IRS[2].v, CAB_IRS[2].len, 48000, w + 120, GTRFX_IR_MAX, 44100);
+    memset(w, 0, 120 * sizeof(float));
+    for (int i = 120; i < 120 + nw; i++) w[i] *= 0.3f; /* outro volume: é igualado ao carregar */
+    wav24_write(path, w, 120 + nw, 44100);
+    int len = SR * 2;
+    float *a = calloc(len, sizeof(float)), *b = calloc(len, sizeof(float));
+    cab_run(3, a);
+    cab_run(8, b);
+    /* o corte do silêncio deixa 8 amostras antes do som: procura o atraso */
+    double snr = -99;
+    int lag_best = 0;
+    for (int lag = 0; lag <= 16; lag++) {
+        double ea = 0, ed = 0;
+        for (int i = 0; i + lag < len; i++) { ea += (double)a[i] * a[i]; ed += (double)(a[i] - b[i + lag]) * (a[i] - b[i + lag]); }
+        double v = 10 * log10(ea / fmax(ed, 1e-20));
+        if (v > snr) { snr = v; lag_best = lag; }
+    }
+    ok = snr > 25 && lag_best <= 10;
+    printf("  sua IR (.wav 44,1 kHz 24 bits, silêncio no começo) = AC30 embutida: diferença %.0f dB abaixo, atraso %d amostras %s\n",
+           snr, lag_best, ok ? "ok" : "ERRO");
+    CHECK(ok, "IR do usuário não soou como a mesma IR embutida");
+    free(a); free(b);
+    remove(path);
 }
 
 static void test_auto_level(void)
@@ -2139,6 +2266,7 @@ int main(void)
     test_limiter();
     test_auto_level();
     test_overdrive();
+    test_cab_ir();
     test_diag_tiny_blocks();
     test_lfo_unison();
     test_filter_types();

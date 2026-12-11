@@ -27,6 +27,17 @@ typedef struct {
     float  dc_x, dc_y;
     int    amp_type, cab_on;  /* do último cálculo dos filtros */
     float  bass, mid, treble;
+    /* caixa por IR (P_GFX_CAB_TYPE > 0): convolução direta. ir guarda a
+       IR já na taxa do áudio e de trás para frente; ir_hist o sinal, duas
+       vezes, para ler os últimos ir_len valores de uma vez */
+    float *ir, *ir_hist;
+    int    ir_len, ir_pos, ir_loaded;
+    /* IR do usuário: preparada fora do áudio (gtrfx_load_user_ir) e
+       copiada pelo áudio; user_ver ímpar = sendo escrita */
+    float      *user_ir;
+    int         user_len;
+    _Atomic int user_ver;
+    int         user_seen;
     /* drive / boost (antes do amp) */
     Biquad od_hp, od_tone, od_up[2], od_down[2];
     float  od_tone_set, od_type_set, od_drive_set, od_makeup;
@@ -50,5 +61,15 @@ void gtrfx_process(GtrFx *g, const float *in, float *l, float *r, int n, float b
 
 /* ganho que o nível automático está aplicando agora (1 = desligado) */
 float gtrfx_auto_gain(const GtrFx *g);
+
+#define GTRFX_IR_MAX 4096 /* amostras na taxa do áudio */
+
+/* Lê uma IR .wav (PCM 16/24/32 bits ou float; usa o 1º canal), passa para
+   a taxa do áudio, iguala o volume e entrega ao áudio. Chamar fora da
+   thread de áudio. Devolve o número de amostras usadas ou < 0 (erro). */
+int  gtrfx_load_user_ir(GtrFx *g, const char *path);
+int  gtrfx_user_ir_len(GtrFx *g);
+/* reamostra uma IR (sinc com janela); devolve o tamanho de saída */
+int  gtrfx_resample_ir(const float *in, int n, float sr_in, float *out, int max, float sr_out);
 
 #endif

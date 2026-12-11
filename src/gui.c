@@ -27,6 +27,7 @@
 #include "recorder.h"
 #include "ui.h"
 #include "undo.h"
+#include "userdir.h"
 #include "version.h"
 #ifndef GUI_PLUGIN
 #include "update.h"
@@ -37,7 +38,7 @@
 #define REC_DIR    "gravacoes"
 #define MAX_USER_PRESETS 64
 
-enum { DD_PRESET = 1, DD_OUT, DD_IN, DD_MIDI, DD_MOUT, DD_CH, DD_MOD = 20, DD_LFO_SHAPE = 60, DD_LFO_SYNC, DD_FILTER };
+enum { DD_PRESET = 1, DD_OUT, DD_IN, DD_MIDI, DD_MOUT, DD_CH, DD_MOD = 20, DD_LFO_SHAPE = 60, DD_LFO_SYNC, DD_FILTER, DD_CAB };
 enum { TB_SAVE = 1, TB_SEARCH };
 
 #ifdef GUI_PLUGIN
@@ -1644,13 +1645,25 @@ static void tab_guitar(Gui *g)
     if (ui_pills(tr_, 4, 28, "Limpo;Crunch;Lead;Fuzz", &at, false)) param_set(P_GFX_AMP_TYPE, (float)at);
     ui_tooltip(tr_, param_help(P_GFX_AMP_TYPE));
     float ax = r[2].x, aw = r[2].width;
-    ui_knob(ax + aw * 0.2f, r[2].y + 140, 46, P_GFX_AMP_GAIN, k1, "Ganho");
-    ui_knob(ax + aw * 0.5f, r[2].y + 140, 46, P_GFX_AMP_VOL, k1, "Volume");
-    ui_text_center("Caixa", (Rectangle){ax + aw * 0.8f - 30, r[2].y + 118, 60, 14}, 11, UI_BOLD, C_TEXT2);
-    ui_param_switch((Rectangle){ax + aw * 0.8f - 22, r[2].y + 138, 44, 24}, P_GFX_CAB, COL[2]);
-    ui_knob_bipolar(ax + aw * 0.2f, r[2].y + 226, 46, P_GFX_AMP_BASS, k1, "Graves");
-    ui_knob_bipolar(ax + aw * 0.5f, r[2].y + 226, 46, P_GFX_AMP_MID, k1, "Médios");
-    ui_knob_bipolar(ax + aw * 0.8f, r[2].y + 226, 46, P_GFX_AMP_TREBLE, k1, "Agudos");
+    ui_knob(ax + aw * 0.2f, r[2].y + 134, 46, P_GFX_AMP_GAIN, k1, "Ganho");
+    ui_knob(ax + aw * 0.5f, r[2].y + 134, 46, P_GFX_AMP_VOL, k1, "Volume");
+    ui_text_center("Caixa", (Rectangle){ax + aw * 0.8f - 30, r[2].y + 112, 60, 14}, 11, UI_BOLD, C_TEXT2);
+    ui_param_switch((Rectangle){ax + aw * 0.8f - 22, r[2].y + 132, 44, 24}, P_GFX_CAB, COL[2]);
+    ui_knob_bipolar(ax + aw * 0.2f, r[2].y + 214, 46, P_GFX_AMP_BASS, k1, "Graves");
+    ui_knob_bipolar(ax + aw * 0.5f, r[2].y + 214, 46, P_GFX_AMP_MID, k1, "Médios");
+    ui_knob_bipolar(ax + aw * 0.8f, r[2].y + 214, 46, P_GFX_AMP_TREBLE, k1, "Agudos");
+    {
+        Rectangle cr = {ax + 14, r[2].y + 268, aw - 28, 26};
+        int ct = param_geti(P_GFX_CAB_TYPE);
+        ui_tooltip(cr, param_help(P_GFX_CAB_TYPE));
+        if (ui_dropdown(cr, param_def(P_GFX_CAB_TYPE)->choices, &ct, DD_CAB)) {
+            param_set(P_GFX_CAB_TYPE, (float)ct);
+            param_set(P_GFX_CAB, 1);
+            if (ct == 8 && gtrfx_user_ir_len(&g->e->gfx) <= 0)
+                set_status(g, PLUGIN ? "Sua IR: arraste um .wav de IR para a janela do app (o plugin usa a mesma)"
+                                     : "Sua IR: arraste um arquivo .wav de IR para esta janela");
+        }
+    }
 
     /* 4. modulação */
     gfx_frame(r[3], "Modulação", "chorus, phaser, tremolo", "Chorus dobra e alarga, phaser varre filtros, tremolo faz o volume pulsar.", P_GFX_MOD_ON, COL[3]);
@@ -2559,6 +2572,47 @@ static void draw_status_bar(Gui *g)
 
 /* Um quadro da interface: o app chama no seu laço; o plugin, a cada
    redesenho da janela que a DAW deu. */
+#ifndef GUI_PLUGIN
+/* um .wav arrastado para a janela vira a "Sua IR" da caixa da guitarra:
+   é copiado para a pasta de dados (o app e os plugins leem de lá) */
+static void handle_drop(Gui *g)
+{
+    if (!IsFileDropped()) return;
+    FilePathList fl = LoadDroppedFiles();
+    for (unsigned i = 0; i < fl.count; i++) {
+        const char *src = fl.paths[i];
+        if (!IsFileExtension(src, ".wav") && !IsFileExtension(src, ".WAV")) {
+            set_status(g, "Arraste um arquivo .wav de IR de caixa");
+            continue;
+        }
+        char dst[1024];
+        if (user_ir_path(dst, sizeof dst) < 0) break;
+        /* testa antes de copiar: um arquivo ruim não apaga a IR atual */
+        int n = gtrfx_load_user_ir(&g->e->gfx, src);
+        if (n <= 0) {
+            set_status(g, "Não deu para ler esse .wav (use PCM 16/24/32 bits ou float)");
+            break;
+        }
+        if (strcmp(src, dst)) {
+            FILE *in = fopen(src, "rb"), *out = in ? fopen(dst, "wb") : NULL;
+            char buf[16384];
+            size_t k;
+            while (out && (k = fread(buf, 1, sizeof buf, in)) > 0) fwrite(buf, 1, k, out);
+            if (in) fclose(in);
+            if (out) fclose(out);
+        }
+        param_set(P_GFX_CAB_TYPE, 8);
+        param_set(P_GFX_CAB, 1);
+        param_set(P_GFX_AMP_ON, 1);
+        char m[300];
+        snprintf(m, sizeof m, tr("IR carregada: %s (%.0f ms). Caixa: Sua IR"), GetFileName(src), 1000.0 * n / g->e->sr);
+        set_status(g, m);
+        break;
+    }
+    UnloadDroppedFiles(fl);
+}
+#endif
+
 /* desfazer / refazer: Ctrl+Z, Ctrl+Shift+Z ou Ctrl+Y (Cmd no Mac) */
 static void handle_undo(Gui *g)
 {
@@ -2618,6 +2672,7 @@ static void gui_frame(Gui *g)
         if (recorder_active(&g->rec)) drain_recording(g);
         latency_update(g);
         handle_keyboard(g);
+        handle_drop(g);
         if (IsKeyPressed(KEY_F1)) ToggleFullscreen();
     }
 #endif

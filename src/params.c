@@ -148,6 +148,8 @@ static const ParamDef DEFS[P_COUNT] = {
     [P_GFX_OD_DRIVE] = {"gfx_drive_ganho", "Drive", 0, 1, 0.5f, K_LIN, "%", NULL, 0},
     [P_GFX_OD_TONE]  = {"gfx_drive_tom", "Tom", 0, 1, 0.5f, K_LIN, "%", NULL, 0},
     [P_GFX_OD_LEVEL] = {"gfx_drive_nivel", "Nível", -12, 12, 0, K_LIN, "dBs", NULL, 0},
+    [P_GFX_CAB_TYPE] = {"gfx_caixa_tipo", "Caixa", 0, 8, 0, K_CHOICE, "",
+                        "Clássica (filtros);4x12 (versátil);Twin (limpo);AC30 (crunch);Bassman (blues);Marshall (rock);Mesa (pesado);1x12 (solo);Sua IR (.wav)", 0},
     [P_FILTER_TYPE] = {"filtro_tipo", "Tipo", 0, 3, 0, K_CHOICE, "", "Passa-baixa 12 dB;Passa-baixa 24 dB;Passa-alta;Passa-banda", 0},
     [P_GTR_AUTO]    = {"gtr_nivel_auto", "Nível automático", 0, 1, 1, K_BOOL, "", NULL, F_NOPRESET},
     [P_GTR_CHORDS]  = {"gtr_acordes", "Acordes", 0, 1, 0, K_BOOL, "", NULL, F_NOPRESET},
@@ -492,6 +494,7 @@ static const char *HELP[P_COUNT] = {
     [P_GFX_OD_DRIVE] = "Overdrive: quanto distorce. Boost: quanto aumenta o sinal (até +20 dB).",
     [P_GFX_OD_TONE]  = "Mais escuro à esquerda, mais brilhante à direita.",
     [P_GFX_OD_LEVEL] = "Volume na saída do pedal. Antes de um amp com ganho, mais nível = mais distorção no amp.",
+    [P_GFX_CAB_TYPE] = "Qual caixa de alto-falantes. Clássica é simulada por filtros; as outras são gravações de caixas de verdade (IRs). Sua IR: arraste um arquivo .wav de IR para a janela do app.",
     [P_FILTER_TYPE]  = "Passa-baixa tira os agudos (24 dB corta mais e soa mais gordo); passa-alta tira os graves; passa-banda deixa só uma faixa em volta do corte.",
     [P_GTR_AUTO]     = "Acerta sozinho o volume da guitarra que entra nos pedais, pela força com que você toca: os amps distorcem e os efeitos aparecem mesmo com a interface baixa. Desligado, vale o botão Ganho.",
     [P_GTR_CHORDS]   = "Acordes (experimental): como Notas, e quando 2 ou 3 notas soam juntas o synth toca o acorde inteiro, uns 90 ms depois da palhetada. Bends não são seguidos no acorde; uma nota só volta ao normal.",
@@ -701,35 +704,39 @@ static const struct { const char *name; int cat; const char *desc, *data; } FACT
     {"Limpo com chorus", 8, "Guitarra limpa, larga e brilhante, com chorus e um pouco de sala",
      "gtr_mistura=1;gfx_dinamica_ligada=1;gfx_gate=-72;gfx_sustain=0.35;gfx_amp_ligado=1;gfx_amp_volume=6;gfx_amp_tipo=0;"
      "gfx_amp_ganho=0.3;gfx_amp_agudos=2;gfx_mod_ligada=1;gfx_mod_tipo=0;gfx_mod_vel=0.5;gfx_mod_prof=0.3;"
-     "gfx_mod_mix=0.5;gfx_reverb_ligado=1;gfx_reverb_sala=0.55;gfx_reverb_mix=0.22"},
+     "gfx_mod_mix=0.5;gfx_reverb_ligado=1;gfx_reverb_sala=0.55;gfx_reverb_mix=0.22;gfx_caixa_tipo=2"},
     {"Limpo cristalino", 8, "Compressor e reverb: notas que soam iguais e duram, para dedilhados",
      "gtr_mistura=1;gfx_dinamica_ligada=1;gfx_gate=-74;gfx_sustain=0.7;gfx_amp_ligado=1;gfx_amp_volume=5;gfx_amp_tipo=0;"
-     "gfx_amp_ganho=0.15;gfx_amp_graves=-2;gfx_amp_agudos=3;gfx_reverb_ligado=1;gfx_reverb_sala=0.75;gfx_reverb_mix=0.3"},
+     "gfx_amp_ganho=0.15;gfx_amp_graves=-2;gfx_amp_agudos=3;gfx_reverb_ligado=1;gfx_reverb_sala=0.75;gfx_reverb_mix=0.3;"
+     "gfx_caixa_tipo=2"},
     {"Blues", 8, "Crunch leve que limpa quando você toca mais fraco",
      "gtr_mistura=1;gfx_dinamica_ligada=1;gfx_gate=-66;gfx_sustain=0.2;gfx_amp_ligado=1;gfx_amp_volume=2;gfx_amp_tipo=1;"
      "gfx_amp_ganho=0.3;gfx_amp_graves=1;gfx_amp_medios=2;gfx_amp_agudos=-1;"
-     "gfx_reverb_ligado=1;gfx_reverb_sala=0.45;gfx_reverb_mix=0.18"},
+     "gfx_reverb_ligado=1;gfx_reverb_sala=0.45;gfx_reverb_mix=0.18;gfx_caixa_tipo=4;"
+     "gfx_drive_ligado=1;gfx_drive_tipo=0;gfx_drive_ganho=0.2;gfx_drive_tom=0.45"},
     {"Crunch clássico", 8, "Rock dos anos 70: distorção média, médios na frente",
      "gtr_mistura=1;gfx_dinamica_ligada=1;gfx_gate=-62;gfx_sustain=0.25;gfx_amp_ligado=1;gfx_amp_tipo=1;"
      "gfx_amp_ganho=0.65;gfx_amp_graves=2;gfx_amp_medios=3;gfx_amp_agudos=1;"
-     "gfx_reverb_ligado=1;gfx_reverb_sala=0.4;gfx_reverb_mix=0.12"},
+     "gfx_reverb_ligado=1;gfx_reverb_sala=0.4;gfx_reverb_mix=0.12;gfx_caixa_tipo=5"},
     {"Lead de solo", 8, "Distorção alta com sustain, delay no tempo e reverb: pronto para solar",
      "gtr_mistura=1;gfx_dinamica_ligada=1;gfx_gate=-56;gfx_sustain=0.55;gfx_amp_ligado=1;gfx_amp_tipo=2;"
      "gfx_amp_ganho=0.7;gfx_amp_graves=1;gfx_amp_medios=4;gfx_amp_agudos=1;gfx_delay_ligado=1;gfx_delay_sync=3;"
-     "gfx_delay_repeticoes=0.35;gfx_delay_mix=0.25;gfx_reverb_ligado=1;gfx_reverb_sala=0.6;gfx_reverb_mix=0.2"},
+     "gfx_delay_repeticoes=0.35;gfx_delay_mix=0.25;gfx_reverb_ligado=1;gfx_reverb_sala=0.6;gfx_reverb_mix=0.2;"
+     "gfx_caixa_tipo=1;gfx_drive_ligado=1;gfx_drive_tipo=0;gfx_drive_ganho=0.3;gfx_drive_tom=0.55"},
     {"Peso moderno", 8, "Lead com ganho alto, médios cavados e gate fechado: riffs pesados",
-     "gtr_mistura=1;gfx_dinamica_ligada=1;gfx_gate=-50;gfx_sustain=0.3;gfx_amp_ligado=1;gfx_amp_tipo=2;"
+     "gtr_mistura=1;gfx_dinamica_ligada=1;gfx_gate=-50;gfx_sustain=0.3;gfx_amp_ligado=1;gfx_amp_tipo=2;gfx_amp_volume=-2;"
      "gfx_amp_ganho=0.95;gfx_amp_graves=4;gfx_amp_medios=-5;gfx_amp_agudos=3;"
-     "gfx_reverb_ligado=1;gfx_reverb_sala=0.3;gfx_reverb_mix=0.08"},
+     "gfx_reverb_ligado=1;gfx_reverb_sala=0.3;gfx_reverb_mix=0.08;gfx_caixa_tipo=6;"
+     "gfx_drive_ligado=1;gfx_drive_tipo=1;gfx_drive_ganho=0.35;gfx_drive_tom=0.6"},
     {"Fuzz anos 60", 8, "Fuzz rasgado e grave, estilo psicodélico",
-     "gtr_mistura=1;gfx_dinamica_ligada=1;gfx_gate=-60;gfx_sustain=0;gfx_amp_ligado=1;gfx_amp_volume=4;gfx_amp_tipo=3;"
+     "gtr_mistura=1;gfx_dinamica_ligada=1;gfx_gate=-60;gfx_sustain=0;gfx_amp_ligado=1;gfx_amp_volume=2;gfx_amp_tipo=3;"
      "gfx_amp_ganho=0.7;gfx_amp_graves=3;gfx_amp_medios=-2;gfx_amp_agudos=-2;"
      "gfx_mod_ligada=1;gfx_mod_tipo=1;gfx_mod_vel=0.3;gfx_mod_prof=0.6;gfx_mod_mix=0.4;"
-     "gfx_reverb_ligado=1;gfx_reverb_sala=0.5;gfx_reverb_mix=0.18"},
+     "gfx_reverb_ligado=1;gfx_reverb_sala=0.5;gfx_reverb_mix=0.18;gfx_caixa_tipo=3"},
     {"Tremolo surf", 8, "Limpo com tremolo e muito reverb, de surf music",
      "gtr_mistura=1;gfx_amp_ligado=1;gfx_amp_volume=9;gfx_amp_tipo=0;gfx_amp_ganho=0.45;gfx_amp_agudos=4;gfx_amp_graves=-2;"
      "gfx_mod_ligada=1;gfx_mod_tipo=2;gfx_mod_vel=6;gfx_mod_prof=0.6;gfx_mod_mix=1;"
-     "gfx_reverb_ligado=1;gfx_reverb_sala=0.8;gfx_reverb_mix=0.4"},
+     "gfx_reverb_ligado=1;gfx_reverb_sala=0.8;gfx_reverb_mix=0.4;gfx_caixa_tipo=2"},
     {"Ambiente", 8, "Delay longo e reverb enorme: cada nota vira uma nuvem",
      "gtr_mistura=1;gfx_dinamica_ligada=1;gfx_gate=-70;gfx_sustain=0.6;gfx_amp_ligado=1;gfx_amp_volume=2;gfx_amp_tipo=0;"
      "gfx_amp_ganho=0.25;gfx_amp_agudos=-1;gfx_mod_ligada=1;gfx_mod_tipo=0;gfx_mod_vel=0.3;gfx_mod_prof=0.35;"

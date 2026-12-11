@@ -61,6 +61,7 @@ typedef enum {
     P_GTR_AUTO,
     P_FILTER_TYPE,
     P_GFX_OD_ON, P_GFX_OD_TYPE, P_GFX_OD_DRIVE, P_GFX_OD_TONE, P_GFX_OD_LEVEL,
+    P_GFX_CAB_TYPE,
     P_COUNT
 } ParamId;
 
