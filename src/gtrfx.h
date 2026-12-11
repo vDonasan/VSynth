@@ -2,7 +2,7 @@
  * Efeitos só da guitarra: o som da própria guitarra, que sai junto com o
  * synth (ou sozinho), passa por uma pedaleira fixa:
  *
- *   gate de ruído + compressor -> amp (pré, distorção, graves/médios/
+ *   gate de ruído + compressor -> drive/boost -> amp (pré, distorção, graves/médios/
  *   agudos, caixa) -> modulação (chorus, phaser, tremolo) -> delay -> reverb
  *
  * Mono até o amp, estéreo depois. Lê os parâmetros P_GFX_* e o ganho de
@@ -27,6 +27,9 @@ typedef struct {
     float  dc_x, dc_y;
     int    amp_type, cab_on;  /* do último cálculo dos filtros */
     float  bass, mid, treble;
+    /* drive / boost (antes do amp) */
+    Biquad od_hp, od_tone, od_up[2], od_down[2];
+    float  od_tone_set, od_type_set, od_drive_set, od_makeup;
     /* tremolo */
     float trem_phase;
     /* nível automático da entrada (P_GTR_AUTO): segue os picos das notas e

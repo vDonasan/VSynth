@@ -106,7 +106,7 @@ folder (`%APPDATA%\VirtualSynth\presets` on Windows,
   reorder
 - **Guitar + synth:** hear the guitar together with the synth (or alone),
   with its own pedalboard, separate from the synth's: noise gate and
-  compressor, an amp (Clean, Crunch, Lead, Fuzz) with bass/mid/treble and a
+  compressor, an overdrive/boost pedal, an amp (Clean, Crunch, Lead, Fuzz) with bass/mid/treble and a
   cabinet simulation, chorus/phaser/tremolo, delay and reverb
 - **Arpeggiator:** 5 modes, 1/4 to 1/32, up to 4 octaves, hold
 - **Harmonizer:** adds a third, fifth, octave or a chord, following the key and
@@ -376,6 +376,10 @@ the same interface for both, or ASIO, is still the lowest-latency setup.
   pedals, in this order, while the synth uses the Effects tab:
   - **Dinâmica** (Dynamics): noise gate (cuts hiss between notes; off at the
     minimum) and compressor (**Sustain**).
+  - **Drive:** **Overdrive** (smooth mid-focused distortion, the classic
+    solo pedal) or **Boost** (clean, up to +20 dB, to push the amp into
+    distortion), with **Drive**, **Tom** (tone) and **Nível** (level). At
+    level 0 dB the overdrive comes out at about the same volume as off.
   - **Amp:** **Limpo** (Clean), **Crunch**, **Lead** or **Fuzz**, with
     **Ganho** (gain), **Volume**, **Graves/Médios/Agudos** (bass/mid/treble)
     and **Caixa** (cabinet simulation; turn it off to feed a real amp). Each
@@ -504,7 +508,7 @@ src/
   params.c      table of all parameters, tooltips, presets
   synth.c       voices, oscillators, filter, envelopes, modulation matrix
   fx.c          distortion, chorus, phaser, delay, reverb (Freeverb)
-  gtrfx.c       the guitar's own pedals: gate, compressor, amp (2x
+  gtrfx.c       the guitar's own pedals: gate, compressor, overdrive/boost, amp (2x
                 oversampled) with tone stack and cabinet, modulation,
                 delay, reverb
   arp.c         arpeggiator

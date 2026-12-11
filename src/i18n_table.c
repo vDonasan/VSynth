@@ -805,5 +805,14 @@ const I18nPair I18N_EN[] = {
     {"Passa-alta", "High-pass"},
     {"Passa-banda", "Band-pass"},
     {"Passa-baixa tira os agudos (24 dB corta mais e soa mais gordo); passa-alta tira os graves; passa-banda deixa só uma faixa em volta do corte.", "Low-pass removes the highs (24 dB cuts more and sounds fatter); high-pass removes the lows; band-pass keeps only a band around the cutoff."},
+    {"Overdrive", "Overdrive"},
+    {"Boost", "Boost"},
+    {"overdrive ou boost", "overdrive or boost"},
+    {"Pedal antes do amp: overdrive distorce; boost só aumenta o sinal para o amp distorcer mais.", "Pedal before the amp: overdrive distorts; boost only raises the signal so the amp distorts more."},
+    {"Pedal antes do amp. Overdrive: distorção suave com médios realçados, o clássico para solo. Boost: só aumenta o volume, para o amp distorcer mais.", "Pedal before the amp. Overdrive: smooth distortion with boosted mids, the classic for solos. Boost: only raises the volume, so the amp distorts more."},
+    {"Overdrive distorce sozinho (e empurra o amp); Boost não distorce, só aumenta o sinal que entra no amp.", "Overdrive distorts on its own (and pushes the amp); Boost doesn't distort, it only raises the signal going into the amp."},
+    {"Overdrive: quanto distorce. Boost: quanto aumenta o sinal (até +20 dB).", "Overdrive: how much it distorts. Boost: how much it raises the signal (up to +20 dB)."},
+    {"Mais escuro à esquerda, mais brilhante à direita.", "Darker to the left, brighter to the right."},
+    {"Volume na saída do pedal. Antes de um amp com ganho, mais nível = mais distorção no amp.", "Volume at the pedal's output. Before an amp with gain, more level = more distortion in the amp."},
 };
 const int I18N_EN_COUNT = (int)(sizeof I18N_EN / sizeof I18N_EN[0]);

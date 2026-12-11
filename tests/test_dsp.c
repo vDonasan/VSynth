@@ -954,6 +954,55 @@ static void test_gain_and_bends(void)
 /* Nível automático da guitarra: interface baixa (-25 dBFS) ou alta (-3 dBFS),
    a palhetada forte chega aos pedais perto do mesmo nível; no silêncio o
    ruído não sobe */
+/* Pedal de drive: com Nível 0 dB o volume fica perto do pedal desligado
+   (no máximo, o sustain da distorção sobe a média um pouco),
+   e a distorção aparece (o pico cai em relação ao RMS: a onda achata).
+   Boost no máximo antes do amp Crunch deixa o amp distorcer mais. */
+static float od_run(int od_on, int od_type, float drive, int amp_on, float *crest)
+{
+    int len = SR * 4;
+    float *x = calloc(len, sizeof(float)), *o = calloc(len, sizeof(float));
+    rg_seed = 7;
+    for (int t = 0; t < 4; t++) rg_string(x, len, t * SR, 45 + 5 * t, 0.18f, 1.0f, SR, 0.25f);
+    float pk = 0;
+    for (int i = 0; i < len; i++) pk = fmaxf(pk, fabsf(x[i]));
+    for (int i = 0; i < len; i++) x[i] *= 0.35f / pk;
+    params_init();
+    param_set(P_INPUT_MODE, 2); param_set(P_GTR_BLEND, 1); param_set(P_MASTER, 1);
+    param_set(P_GTR_AUTO, 0); param_set(P_GTR_GAIN, 1);
+    param_set(P_GFX_DYN_ON, 0); param_set(P_GFX_MOD_ON, 0); param_set(P_GFX_DLY_ON, 0); param_set(P_GFX_REV_ON, 0);
+    param_set(P_GFX_AMP_ON, (float)amp_on); param_set(P_GFX_AMP_TYPE, 1); param_set(P_GFX_AMP_GAIN, 0.3f);
+    param_set(P_GFX_OD_ON, (float)od_on); param_set(P_GFX_OD_TYPE, (float)od_type); param_set(P_GFX_OD_DRIVE, drive);
+    params_smooth_snap();
+    run_engine_gtr(x, len, o);
+    double e = 0; float p2 = 0;
+    for (int i = SR / 2; i < len; i++) { e += (double)o[i] * o[i]; p2 = fmaxf(p2, fabsf(o[i])); }
+    float rms = (float)sqrt(e / (len - SR / 2));
+    if (crest) *crest = 20.0f * log10f(p2 / fmaxf(rms, 1e-9f));
+    free(x); free(o);
+    return rms;
+}
+
+static void test_overdrive(void)
+{
+    printf("Teste 5h: pedal de drive/boost\n");
+    float c_off, c_on, c_hi;
+    float r_off = od_run(0, 0, 0.5f, 0, &c_off);
+    float r_on = od_run(1, 0, 0.5f, 0, &c_on);
+    float r_hi = od_run(1, 0, 1.0f, 0, &c_hi);
+    float lv = 20.0f * log10f(r_on / r_off), lv_hi = 20.0f * log10f(r_hi / r_off);
+    int ok = fabsf(lv) < 3.0f && lv_hi < 7.0f && lv_hi > -3.0f && c_on < c_off - 3.0f && c_hi < c_on;
+    printf("  overdrive: volume %+.1f dB (drive 50%%), %+.1f dB (100%%); pico/RMS %.1f -> %.1f -> %.1f dB %s\n",
+           lv, lv_hi, c_off, c_on, c_hi, ok ? "ok" : "ERRO");
+    CHECK(ok, "overdrive: volume ou distorção fora do esperado");
+    float ca, cb;
+    od_run(0, 1, 1.0f, 1, &ca);
+    od_run(1, 1, 1.0f, 1, &cb);
+    ok = cb < ca - 1.0f;
+    printf("  boost +20 dB antes do Crunch: pico/RMS %.1f -> %.1f dB (mais distorção) %s\n", ca, cb, ok ? "ok" : "ERRO");
+    CHECK(ok, "boost não fez o amp distorcer mais");
+}
+
 static void test_auto_level(void)
 {
     printf("Teste 5g: nível automático da guitarra\n");
@@ -2045,6 +2094,7 @@ int main(void)
     test_gain_and_bends();
     test_limiter();
     test_auto_level();
+    test_overdrive();
     test_diag_tiny_blocks();
     test_lfo_unison();
     test_filter_types();

@@ -1606,12 +1606,12 @@ static void tab_guitar(Gui *g)
     }
 
     /* pedais, na ordem do sinal */
-    static const Color COL[5] = {{52, 211, 153, 255}, {251, 146, 60, 255}, {45, 212, 191, 255}, {56, 189, 248, 255}, {129, 140, 248, 255}};
-    const float W[5] = {150, 284, 162, 180, 136};
+    static const Color COL[6] = {{52, 211, 153, 255}, {250, 204, 21, 255}, {251, 146, 60, 255}, {45, 212, 191, 255}, {56, 189, 248, 255}, {129, 140, 248, 255}};
+    const float W[6] = {122, 138, 232, 146, 150, 116};
     float x = area.x, y = area.y + 62, h = area.height - 62, gap = 8;
-    Rectangle r[5];
-    for (int i = 0; i < 5; i++) { r[i] = (Rectangle){x, y, W[i], h}; x += W[i] + gap; }
-    for (int i = 1; i < 5; i++) DrawRectangleRec((Rectangle){r[i].x - gap, y + h / 2 - 2, gap, 4}, (Color){42, 48, 58, 255});
+    Rectangle r[6];
+    for (int i = 0; i < 6; i++) { r[i] = (Rectangle){x, y, W[i], h}; x += W[i] + gap; }
+    for (int i = 1; i < 6; i++) DrawRectangleRec((Rectangle){r[i].x - gap, y + h / 2 - 2, gap, 4}, (Color){42, 48, 58, 255});
     Color off = {91, 100, 114, 255};
 
     /* 1. dinâmica */
@@ -1620,49 +1620,60 @@ static void tab_guitar(Gui *g)
     ui_knob(r[0].x + r[0].width / 2, r[0].y + 124, 48, P_GFX_GATE, k0, "Gate");
     ui_knob(r[0].x + r[0].width / 2, r[0].y + 218, 48, P_GFX_COMP, k0, "Sustain");
 
-    /* 2. amp */
-    gfx_frame(r[1], "Amp", "pré, distorção, equalizador e caixa", "Amplificador simulado: escolha o tipo, o ganho e o timbre.", P_GFX_AMP_ON, COL[1]);
-    Color k1 = param_geti(P_GFX_AMP_ON) ? COL[1] : off;
+    /* 2. drive / boost */
+    gfx_frame(r[1], "Drive", "overdrive ou boost", "Pedal antes do amp: overdrive distorce; boost só aumenta o sinal para o amp distorcer mais.", P_GFX_OD_ON, COL[1]);
+    Color kd = param_geti(P_GFX_OD_ON) ? COL[1] : off;
+    int odt = param_geti(P_GFX_OD_TYPE);
+    Rectangle odr = {r[1].x + 10, r[1].y + 70, r[1].width - 20, 28};
+    if (ui_pills(odr, 2, 28, "Overdrive;Boost", &odt, false)) param_set(P_GFX_OD_TYPE, (float)odt);
+    ui_tooltip(odr, param_help(P_GFX_OD_TYPE));
+    ui_knob(r[1].x + r[1].width / 2, r[1].y + 140, 46, P_GFX_OD_DRIVE, kd, odt ? "Boost" : "Drive");
+    ui_knob(r[1].x + r[1].width * 0.28f, r[1].y + 226, 44, P_GFX_OD_TONE, kd, "Tom");
+    ui_knob(r[1].x + r[1].width * 0.72f, r[1].y + 226, 44, P_GFX_OD_LEVEL, kd, "Nível");
+
+    /* 3. amp */
+    gfx_frame(r[2], "Amp", "pré, distorção, equalizador e caixa", "Amplificador simulado: escolha o tipo, o ganho e o timbre.", P_GFX_AMP_ON, COL[2]);
+    Color k1 = param_geti(P_GFX_AMP_ON) ? COL[2] : off;
     int at = param_geti(P_GFX_AMP_TYPE);
-    Rectangle tr_ = {r[1].x + 14, r[1].y + 70, r[1].width - 28, 28};
+    Rectangle tr_ = {r[2].x + 14, r[2].y + 70, r[2].width - 28, 28};
     if (ui_pills(tr_, 4, 28, "Limpo;Crunch;Lead;Fuzz", &at, false)) param_set(P_GFX_AMP_TYPE, (float)at);
     ui_tooltip(tr_, param_help(P_GFX_AMP_TYPE));
-    float ax = r[1].x, aw = r[1].width;
-    ui_knob(ax + aw * 0.2f, r[1].y + 140, 46, P_GFX_AMP_GAIN, k1, "Ganho");
-    ui_knob(ax + aw * 0.5f, r[1].y + 140, 46, P_GFX_AMP_VOL, k1, "Volume");
-    ui_text_center("Caixa", (Rectangle){ax + aw * 0.8f - 30, r[1].y + 118, 60, 14}, 11, UI_BOLD, C_TEXT2);
-    ui_param_switch((Rectangle){ax + aw * 0.8f - 22, r[1].y + 138, 44, 24}, P_GFX_CAB, COL[1]);
-    ui_knob_bipolar(ax + aw * 0.2f, r[1].y + 226, 46, P_GFX_AMP_BASS, k1, "Graves");
-    ui_knob_bipolar(ax + aw * 0.5f, r[1].y + 226, 46, P_GFX_AMP_MID, k1, "Médios");
-    ui_knob_bipolar(ax + aw * 0.8f, r[1].y + 226, 46, P_GFX_AMP_TREBLE, k1, "Agudos");
+    float ax = r[2].x, aw = r[2].width;
+    ui_knob(ax + aw * 0.2f, r[2].y + 140, 46, P_GFX_AMP_GAIN, k1, "Ganho");
+    ui_knob(ax + aw * 0.5f, r[2].y + 140, 46, P_GFX_AMP_VOL, k1, "Volume");
+    ui_text_center("Caixa", (Rectangle){ax + aw * 0.8f - 30, r[2].y + 118, 60, 14}, 11, UI_BOLD, C_TEXT2);
+    ui_param_switch((Rectangle){ax + aw * 0.8f - 22, r[2].y + 138, 44, 24}, P_GFX_CAB, COL[2]);
+    ui_knob_bipolar(ax + aw * 0.2f, r[2].y + 226, 46, P_GFX_AMP_BASS, k1, "Graves");
+    ui_knob_bipolar(ax + aw * 0.5f, r[2].y + 226, 46, P_GFX_AMP_MID, k1, "Médios");
+    ui_knob_bipolar(ax + aw * 0.8f, r[2].y + 226, 46, P_GFX_AMP_TREBLE, k1, "Agudos");
 
-    /* 3. modulação */
-    gfx_frame(r[2], "Modulação", "chorus, phaser, tremolo", "Chorus dobra e alarga, phaser varre filtros, tremolo faz o volume pulsar.", P_GFX_MOD_ON, COL[2]);
-    Color k2 = param_geti(P_GFX_MOD_ON) ? COL[2] : off;
+    /* 4. modulação */
+    gfx_frame(r[3], "Modulação", "chorus, phaser, tremolo", "Chorus dobra e alarga, phaser varre filtros, tremolo faz o volume pulsar.", P_GFX_MOD_ON, COL[3]);
+    Color k2 = param_geti(P_GFX_MOD_ON) ? COL[3] : off;
     int mt = param_geti(P_GFX_MOD_TYPE);
-    Rectangle mr = {r[2].x + 10, r[2].y + 70, r[2].width - 20, 28};
+    Rectangle mr = {r[3].x + 10, r[3].y + 70, r[3].width - 20, 28};
     if (ui_pills(mr, 3, 28, "Chorus;Phaser;Tremolo", &mt, false)) param_set(P_GFX_MOD_TYPE, (float)mt);
     ui_tooltip(mr, param_help(P_GFX_MOD_TYPE));
-    ui_knob(r[2].x + r[2].width * 0.28f, r[2].y + 140, 44, P_GFX_MOD_RATE, k2, "Veloc.");
-    ui_knob(r[2].x + r[2].width * 0.72f, r[2].y + 140, 44, P_GFX_MOD_DEPTH, k2, "Prof.");
-    ui_knob(r[2].x + r[2].width * 0.5f, r[2].y + 226, 44, P_GFX_MOD_MIX, k2, "Mix");
+    ui_knob(r[3].x + r[3].width * 0.28f, r[3].y + 140, 44, P_GFX_MOD_RATE, k2, "Veloc.");
+    ui_knob(r[3].x + r[3].width * 0.72f, r[3].y + 140, 44, P_GFX_MOD_DEPTH, k2, "Prof.");
+    ui_knob(r[3].x + r[3].width * 0.5f, r[3].y + 226, 44, P_GFX_MOD_MIX, k2, "Mix");
 
-    /* 4. delay */
-    gfx_frame(r[3], "Delay", "ecos no tempo do BPM", "Delay: repete o som. Com uma divisão escolhida, as repetições seguem o BPM.", P_GFX_DLY_ON, COL[3]);
-    Color k3 = param_geti(P_GFX_DLY_ON) ? COL[3] : off;
+    /* 5. delay */
+    gfx_frame(r[4], "Delay", "ecos no tempo do BPM", "Delay: repete o som. Com uma divisão escolhida, as repetições seguem o BPM.", P_GFX_DLY_ON, COL[4]);
+    Color k3 = param_geti(P_GFX_DLY_ON) ? COL[4] : off;
     int ds = param_geti(P_GFX_DLY_SYNC);
-    if (ui_pills((Rectangle){r[3].x + 12, r[3].y + 70, r[3].width - 24, 47}, 3, 21, "Livre;1/4;1/8;1/8 ·;1/16;1/4 T", &ds, true))
+    if (ui_pills((Rectangle){r[4].x + 12, r[4].y + 70, r[4].width - 24, 47}, 3, 21, "Livre;1/4;1/8;1/8 ·;1/16;1/4 T", &ds, true))
         param_set(P_GFX_DLY_SYNC, (float)ds);
     bool free_t = param_geti(P_GFX_DLY_SYNC) == 0;
-    ui_knob(r[3].x + r[3].width * 0.27f, r[3].y + 166, 44, P_GFX_DLY_FB, k3, "Repetições");
-    ui_knob(r[3].x + r[3].width * 0.73f, r[3].y + 166, 44, P_GFX_DLY_MIX, k3, "Mix");
-    if (free_t) ui_knob(r[3].x + r[3].width * 0.5f, r[3].y + 240, 44, P_GFX_DLY_TIME, k3, "Tempo");
+    ui_knob(r[4].x + r[4].width * 0.27f, r[4].y + 166, 44, P_GFX_DLY_FB, k3, "Repetições");
+    ui_knob(r[4].x + r[4].width * 0.73f, r[4].y + 166, 44, P_GFX_DLY_MIX, k3, "Mix");
+    if (free_t) ui_knob(r[4].x + r[4].width * 0.5f, r[4].y + 240, 44, P_GFX_DLY_TIME, k3, "Tempo");
 
-    /* 5. reverb */
-    gfx_frame(r[4], "Reverb", "sala", "Reverb: simula o som de uma sala.", P_GFX_REV_ON, COL[4]);
-    Color k4 = param_geti(P_GFX_REV_ON) ? COL[4] : off;
-    ui_knob(r[4].x + r[4].width / 2, r[4].y + 124, 48, P_GFX_REV_SIZE, k4, "Tamanho");
-    ui_knob(r[4].x + r[4].width / 2, r[4].y + 218, 48, P_GFX_REV_MIX, k4, "Mix");
+    /* 6. reverb */
+    gfx_frame(r[5], "Reverb", "sala", "Reverb: simula o som de uma sala.", P_GFX_REV_ON, COL[5]);
+    Color k4 = param_geti(P_GFX_REV_ON) ? COL[5] : off;
+    ui_knob(r[5].x + r[5].width / 2, r[5].y + 124, 48, P_GFX_REV_SIZE, k4, "Tamanho");
+    ui_knob(r[5].x + r[5].width / 2, r[5].y + 218, 48, P_GFX_REV_MIX, k4, "Mix");
 }
 
 /* ---------- modulação ---------- */

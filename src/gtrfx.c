@@ -93,6 +93,11 @@ int gtrfx_init(GtrFx *g, float sr)
         bq_set(&g->up[i], BQ_LP, 0.45f * sr, i ? 1.3066f : 0.5412f, 0, 2.0f * sr);
         bq_set(&g->down[i], BQ_LP, 0.45f * sr, i ? 1.3066f : 0.5412f, 0, 2.0f * sr);
     }
+    for (int i = 0; i < 2; i++) {
+        bq_set(&g->od_up[i], BQ_LP, 0.45f * sr, i ? 1.3066f : 0.5412f, 0, 2.0f * sr);
+        bq_set(&g->od_down[i], BQ_LP, 0.45f * sr, i ? 1.3066f : 0.5412f, 0, 2.0f * sr);
+    }
+    g->od_tone_set = g->od_type_set = g->od_drive_set = -1;
     bq_set(&g->inter_hp, BQ_HP, 140.0f, 0.7f, 0, 2.0f * sr);
     bq_set(&g->inter_lp, BQ_LP, 6500.0f, 0.7f, 0, 2.0f * sr);
     return 0;
@@ -109,6 +114,8 @@ void gtrfx_reset(GtrFx *g)
     for (int i = 0; i < 2; i++) { bq_clear(&g->up[i]); bq_clear(&g->down[i]); }
     for (int i = 0; i < 3; i++) bq_clear(&g->tone[i]);
     for (int i = 0; i < 6; i++) bq_clear(&g->cab[i]);
+    bq_clear(&g->od_hp); bq_clear(&g->od_tone);
+    for (int i = 0; i < 2; i++) { bq_clear(&g->od_up[i]); bq_clear(&g->od_down[i]); }
     g->dc_x = g->dc_y = 0;
     g->trem_phase = 0;
 }
@@ -213,6 +220,63 @@ static void amp(GtrFx *g, float *x, int n)
     }
 }
 
+/* Drive / boost, antes do amp.
+   Overdrive (no espírito do pedal verde clássico): os graves mais fundos
+   saem antes de distorcer (passa-alta em 300 Hz), então a distorção fica
+   nos médios e não embola; ceifa suave (tanh), 2x sobreamostrado; um pouco
+   do sinal limpo volta somado (define a nota); depois um passa-baixa de tom.
+   O volume é medido numa nota típica (330 Hz, nível REF_IN) sempre que o
+   Drive muda, para sair igual ao pedal desligado com Nível 0 dB.
+   Boost: ganho limpo de 0 a +20 dB, com o tom como prateleira de agudos. */
+static float od_core(GtrFx *g, Biquad *hp, Biquad *up, Biquad *down, float x, float drive)
+{
+    float h = bq(hp, x) * drive, y = 0;
+    for (int k = 0; k < 2; k++) {
+        float u = bq(&up[1], bq(&up[0], k ? 0.0f : 2.0f * h));
+        float d = bq(&down[1], bq(&down[0], tanhf(u)));
+        if (k == 0) y = d;
+    }
+    (void)g;
+    return y + 0.15f * x;
+}
+
+static void overdrive(GtrFx *g, float *x, int n)
+{
+    const int type = param_geti(P_GFX_OD_TYPE);
+    const float tone = param_s(P_GFX_OD_TONE), drv = param_s(P_GFX_OD_DRIVE);
+    const float level = powf(10.0f, param_s(P_GFX_OD_LEVEL) / 20.0f);
+    if (fabsf(tone - g->od_tone_set) > 0.005f || (float)type != g->od_type_set) {
+        if (type == 0) bq_set(&g->od_tone, BQ_LP, 900.0f * powf(7.0f, tone), 0.7f, 0, g->sr); /* 0,9 .. 6,3 kHz */
+        else bq_set(&g->od_tone, BQ_HIGHSHELF, 2500.0f, 0.7f, -6.0f + 12.0f * tone, g->sr);  /* -6 .. +6 dB */
+        bq_set(&g->od_hp, BQ_HP, 300.0f, 0.6f, 0, g->sr);
+        g->od_tone_set = tone;
+        g->od_type_set = (float)type;
+    }
+    if (type == 1) { /* boost */
+        const float gain = powf(10.0f, 20.0f * drv / 20.0f) * level;
+        for (int i = 0; i < n; i++) x[i] = bq(&g->od_tone, x[i]) * gain;
+        return;
+    }
+    const float drive = powf(10.0f, (6.0f + 30.0f * drv) / 20.0f); /* +6 .. +36 dB */
+    if (fabsf(drv - g->od_drive_set) > 0.002f) {
+        /* mede o volume com cópias dos filtros (o estado de verdade não muda) */
+        Biquad hp = g->od_hp, up[2] = {g->od_up[0], g->od_up[1]}, down[2] = {g->od_down[0], g->od_down[1]};
+        bq_clear(&hp);
+        for (int i = 0; i < 2; i++) { bq_clear(&up[i]); bq_clear(&down[i]); }
+        const int N = (int)(g->sr * 0.05f), skip = N / 2;
+        double ei = 0, eo = 0;
+        for (int i = 0; i < N; i++) {
+            float s = REF_IN * sinf(2.0f * PI_F * 330.0f * (float)i / g->sr);
+            float y = od_core(g, &hp, up, down, s, drive);
+            if (i >= skip) { ei += (double)s * s; eo += (double)y * y; }
+        }
+        g->od_makeup = (float)sqrt(ei / fmax(eo, 1e-12));
+        g->od_drive_set = drv;
+    }
+    const float m = g->od_makeup * level;
+    for (int i = 0; i < n; i++) x[i] = bq(&g->od_tone, od_core(g, &g->od_hp, g->od_up, g->od_down, x[i], drive) * m);
+}
+
 static void tremolo(GtrFx *g, float *l, float *r, int n, float rate, float depth, float mix)
 {
     for (int i = 0; i < n; i++) {
@@ -283,6 +347,7 @@ void gtrfx_process(GtrFx *g, const float *in, float *l, float *r, int n, float b
         atomic_store_explicit(&g->lvl_view, gain, memory_order_relaxed);
     }
     if (param_geti(P_GFX_DYN_ON)) dynamics(g, x, n);
+    if (param_geti(P_GFX_OD_ON)) overdrive(g, x, n);
     if (param_geti(P_GFX_AMP_ON)) amp(g, x, n);
     else g->amp_type = -1, g->cab_on = 0; /* ao religar, refaz os filtros */
     memcpy(l, x, sizeof(float) * (size_t)n);
