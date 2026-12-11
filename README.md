@@ -93,7 +93,8 @@ folder (`%APPDATA%\VirtualSynth\presets` on Windows,
 ## Features
 
 - **Sound:** 2 oscillators with stereo unison (up to 7 detuned copies per
-  note spread between left and right, a real supersaw), resonant filter, 2
+  note spread between left and right, a real supersaw), resonant filter
+  (low-pass 12 or 24 dB, high-pass, band-pass), 2
   envelopes, 2 LFOs (sine, triangle, saw, square, random; free in Hz or
   synced to the BPM, from 4 bars to 1/16, locked to the DAW's grid in the
   plugin, or restarting with each note), 8 voices

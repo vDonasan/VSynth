@@ -1142,6 +1142,38 @@ static float corr_at(const float *x, int n, int lag)
     return (float)(xy / sqrt(xx * yy + 1e-12));
 }
 
+/* Tipos de filtro: ganho de um seno duas oitavas abaixo, no corte e duas
+   oitavas acima (corte 1 kHz, sem ressonância) */
+static float filt_gain_db(int type, float f)
+{
+    float st[4] = {0}, k = 2.0f - 1.95f * 0.0f;
+    FiltCoef c;
+    filt_coef(&c, tanf(3.14159265f * 1000.0f / SR), k, type);
+    double in = 0, out = 0;
+    for (int i = 0; i < SR / 2; i++) {
+        float x = sinf(6.2831853f * f * i / SR), y = filt_run(st, x, &c, type);
+        if (i > SR / 10) { in += x * x; out += y * y; }
+    }
+    return (float)(10.0 * log10(out / in));
+}
+
+static void test_filter_types(void)
+{
+    printf("Teste 6f: tipos de filtro (corte 1 kHz)\n");
+    const char *nm[4] = {"passa-baixa 12 dB", "passa-baixa 24 dB", "passa-alta", "passa-banda"};
+    float g[4][3];
+    for (int t = 0; t < 4; t++) {
+        g[t][0] = filt_gain_db(t, 250); g[t][1] = filt_gain_db(t, 1000); g[t][2] = filt_gain_db(t, 4000);
+        printf("  %-18s 250 Hz %6.1f dB | 1 kHz %6.1f dB | 4 kHz %6.1f dB\n", nm[t], g[t][0], g[t][1], g[t][2]);
+    }
+    int ok = g[0][0] > -1 && g[0][2] < -20 && g[0][2] > -28 &&   /* 12 dB/oitava */
+             g[1][0] > -1 && g[1][2] < -40 &&                     /* 24 dB/oitava */
+             g[2][2] > -1 && g[2][0] < -20 &&                     /* passa-alta: ao contrário */
+             fabsf(g[3][1]) < 1 && g[3][0] < -5 && g[3][2] < -5;  /* passa-banda: pico no corte (6 dB/oitava) */
+    printf("  %s\n", ok ? "ok" : "ERRO");
+    CHECK(ok, "tipo de filtro com resposta errada");
+}
+
 static void test_lfo_unison(void)
 {
     printf("Teste 6e: LFO no tempo, LFO 2 e uníssono\n");
@@ -2015,6 +2047,7 @@ int main(void)
     test_auto_level();
     test_diag_tiny_blocks();
     test_lfo_unison();
+    test_filter_types();
     test_smoothing();
     test_denormals();
     test_arp();

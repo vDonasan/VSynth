@@ -61,8 +61,8 @@ typedef struct {
     float ph1, ph2;
     Lfo   lfo[2];
     float uph1[UNI_MAX], uph2[UNI_MAX]; /* cópias do uníssono (soltas) */
-    float ic1, ic2;
-    float ic1r, ic2r, dcr_x, dcr_y; /* canal direito (uníssono estéreo) */
+    float fs[2][4];                 /* filtro: [canal][...] (direito: uníssono estéreo) */
+    float dcr_x, dcr_y;             /* canal direito */
     Adsr  aenv, fenv;
     float velocity;
     int   gate;               /* corda soando acima do gate */

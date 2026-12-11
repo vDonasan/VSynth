@@ -346,25 +346,17 @@ void direct_process(Direct *d, const Patch *p, const float *in, float *out, floa
 
         /* ---- filtro (o mesmo do synth) ---- */
         float fc = clampf(p->cutoff * exp2f(dst[DST_CUTOFF]), 20.0f, sr * 0.45f);
-        float g  = tanf(3.14159265f * fc / sr);
-        float a1 = 1.0f / (1.0f + g * (g + k)), a2 = g * a1, a3 = g * a2;
-        float v3 = s - d->ic2;
-        float v1 = a1 * d->ic1 + a2 * v3;
-        float v2 = d->ic2 + a2 * d->ic1 + a3 * v3;
-        d->ic1 = 2.0f * v1 - d->ic1;
-        d->ic2 = 2.0f * v2 - d->ic2;
+        FiltCoef fcf;
+        filt_coef(&fcf, tanf(3.14159265f * fc / sr), k, p->filter_type);
+        float v2 = filt_run(d->fs[0], s, &fcf, p->filter_type);
         float v2r = v2;
         if (stereo) { /* o mesmo caminho no canal direito */
             float sd = sr_in - d->dcr_x + 0.9985f * d->dcr_y;
             d->dcr_x = sr_in;
             d->dcr_y = sd;
-            float w3 = sd - d->ic2r;
-            float w1 = a1 * d->ic1r + a2 * w3;
-            v2r = d->ic2r + a2 * d->ic1r + a3 * w3;
-            d->ic1r = 2.0f * w1 - d->ic1r;
-            d->ic2r = 2.0f * v2r - d->ic2r;
+            v2r = filt_run(d->fs[1], sd, &fcf, p->filter_type);
         } else { /* acompanha: ligar o estéreo no meio não estala */
-            d->ic1r = d->ic1; d->ic2r = d->ic2;
+            memcpy(d->fs[1], d->fs[0], sizeof d->fs[0]);
             d->dcr_x = d->dcs_x; d->dcr_y = d->dcs_y;
         }
 

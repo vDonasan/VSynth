@@ -49,6 +49,47 @@ typedef struct {
 
 typedef struct { float attack, decay, sustain, release; } AdsrParams;
 
+/* Filtro de variáveis de estado (topologia de Simper/Cytomic), usado pelo
+   synth e pelo modo direto. Passa-baixa 24 dB = dois em série: o primeiro
+   com a ressonância, o segundo neutro (Butterworth). Passa-banda com o pico
+   em 1 (a ressonância estreita a faixa, não aumenta o volume). */
+typedef enum { FILT_LP12, FILT_LP24, FILT_HP, FILT_BP, FILT_TYPE_COUNT } FiltType;
+typedef struct { float a1, a2, a3, k, b1, b2, b3; } FiltCoef;
+static inline void filt_coef(FiltCoef *c, float g, float k, int type)
+{
+    c->k = k;
+    c->a1 = 1.0f / (1.0f + g * (g + k));
+    c->a2 = g * c->a1;
+    c->a3 = g * c->a2;
+    if (type == FILT_LP24) {
+        c->b1 = 1.0f / (1.0f + g * (g + 1.41421356f));
+        c->b2 = g * c->b1;
+        c->b3 = g * c->b2;
+    } else c->b1 = c->b2 = c->b3 = 0.0f;
+}
+/* s: o estado (4 valores; o segundo par só no 24 dB) */
+static inline float filt_run(float *s, float x, const FiltCoef *c, int type)
+{
+    float v3 = x - s[1];
+    float v1 = c->a1 * s[0] + c->a2 * v3;
+    float v2 = s[1] + c->a2 * s[0] + c->a3 * v3;
+    s[0] = 2.0f * v1 - s[0];
+    s[1] = 2.0f * v2 - s[1];
+    switch (type) {
+    case FILT_HP: return x - c->k * v1 - v2;
+    case FILT_BP: return c->k * v1;
+    case FILT_LP24: {
+        float w3 = v2 - s[3];
+        float w1 = c->b1 * s[2] + c->b2 * w3;
+        float w2 = s[3] + c->b2 * s[2] + c->b3 * w3;
+        s[2] = 2.0f * w1 - s[2];
+        s[3] = 2.0f * w2 - s[3];
+        return w2;
+    }
+    default: return v2;
+    }
+}
+
 typedef enum { LFO_SINE, LFO_TRIANGLE, LFO_SAW, LFO_SQUARE, LFO_RANDOM, LFO_SHAPE_COUNT } LfoShape;
 typedef struct { float ph, sh; unsigned rnd; } Lfo;
 /* avança uma amostra e devolve -1..1 */
@@ -76,6 +117,7 @@ typedef struct {
     float      osc2_detune;   /* semitons */
     float      osc_mix;       /* 0 = só OSC1, 1 = só OSC2 */
     float      cutoff;        /* Hz */
+    int        filter_type;   /* FiltType */
     float      resonance;     /* 0..0,98 */
     AdsrParams amp_env, filt_env;
     float      lfo_rate;      /* Hz (já com o tempo do BPM) */
@@ -100,8 +142,7 @@ typedef struct {
     float    freq, target_freq;
     float    phase1, phase2;
     float    uph1[UNI_MAX], uph2[UNI_MAX]; /* cópias do uníssono */
-    float    ic1eq, ic2eq;    /* estado do filtro */
-    float    ic1r, ic2r;      /* o mesmo, canal direito (uníssono estéreo) */
+    float    fs[2][4];        /* estado do filtro: [canal][...] (direito: uníssono estéreo) */
     Adsr     amp_env, filt_env;
     unsigned age;
     int      sustained;       /* soltou a tecla com o pedal pressionado */

@@ -799,5 +799,11 @@ const I18nPair I18N_EN[] = {
     {"Automático: o número é o ganho que está sendo usado agora. Clique em AUTO para voltar ao manual.", "Automatic: the number is the gain in use right now. Click AUTO to go back to manual."},
     {"Calibração: gate em %.0f dB (ruído de %.0f dB). O volume dos pedais é automático.", "Calibration: gate at %.0f dB (noise at %.0f dB). The pedal level is automatic."},
     {"Com a guitarra parada, acerta o gate pelo ruído da interface (o volume dos pedais já é automático).", "With the guitar still, sets the gate from the interface noise (the pedal level is already automatic)."},
+    {"Tipo", "Type"},
+    {"Passa-baixa 12 dB", "Low-pass 12 dB"},
+    {"Passa-baixa 24 dB", "Low-pass 24 dB"},
+    {"Passa-alta", "High-pass"},
+    {"Passa-banda", "Band-pass"},
+    {"Passa-baixa tira os agudos (24 dB corta mais e soa mais gordo); passa-alta tira os graves; passa-banda deixa só uma faixa em volta do corte.", "Low-pass removes the highs (24 dB cuts more and sounds fatter); high-pass removes the lows; band-pass keeps only a band around the cutoff."},
 };
 const int I18N_EN_COUNT = (int)(sizeof I18N_EN / sizeof I18N_EN[0]);

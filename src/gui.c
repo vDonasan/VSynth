@@ -36,7 +36,7 @@
 #define REC_DIR    "gravacoes"
 #define MAX_USER_PRESETS 64
 
-enum { DD_PRESET = 1, DD_OUT, DD_IN, DD_MIDI, DD_MOUT, DD_CH, DD_MOD = 20, DD_LFO_SHAPE = 60, DD_LFO_SYNC };
+enum { DD_PRESET = 1, DD_OUT, DD_IN, DD_MIDI, DD_MOUT, DD_CH, DD_MOD = 20, DD_LFO_SHAPE = 60, DD_LFO_SYNC, DD_FILTER };
 enum { TB_SAVE = 1, TB_SEARCH };
 
 #ifdef GUI_PLUGIN
@@ -667,10 +667,14 @@ static void draw_filter_curve(Rectangle r)
 {
     well(r);
     float fc = param_get(P_CUTOFF), k = 2.0f - 1.95f * param_get(P_RESONANCE);
+    int type = param_geti(P_FILTER_TYPE);
     Vector2 p[96];
     for (int i = 0; i < 96; i++) {
         float f = 20.0f * powf(1000.0f, i / 95.0f), x = f / fc;
-        float mag = 1.0f / sqrtf((1 - x * x) * (1 - x * x) + (k * x) * (k * x));
+        /* |H(jx)| do filtro de 2 polos: passa-baixa 1, passa-alta x², passa-banda k·x */
+        float den = 1.0f / sqrtf((1 - x * x) * (1 - x * x) + (k * x) * (k * x));
+        float mag = type == FILT_HP ? x * x * den : type == FILT_BP ? k * x * den : den;
+        if (type == FILT_LP24) mag /= sqrtf((1 - x * x) * (1 - x * x) + 2.0f * x * x);
         float db = 20.0f * log10f(mag);
         p[i] = (Vector2){r.x + r.width * i / 95.0f, clampf(r.y + r.height * 0.36f - db * 1.3f, r.y + 4, r.y + r.height - 2)};
     }
@@ -1314,7 +1318,14 @@ static void tab_sound(Gui *g)
     }
 
     ui_card(c[1], "FILTRO", C_AMBER);
-    ui_text_right("passa-baixa 12 dB", c[1].x + cw - 14, c[1].y + 12, 11, UI_REGULAR, C_TEXT2);
+    {
+        /* o tipo, na lista do título (abre por cima, no fim do quadro) */
+        static int ftv;
+        ftv = param_geti(P_FILTER_TYPE);
+        Rectangle fr = {c[1].x + cw - 174, c[1].y + 5, 160, 26};
+        ui_tooltip(fr, param_help(P_FILTER_TYPE));
+        if (ui_dropdown(fr, param_def(P_FILTER_TYPE)->choices, &ftv, DD_FILTER)) param_set(P_FILTER_TYPE, (float)ftv);
+    }
     draw_filter_curve((Rectangle){c[1].x + 14, c[1].y + 36, cw - 28, 74});
     ui_knob(c[1].x + cw * 0.3f, c[1].y + 152, 54, P_CUTOFF, C_AMBER, "Corte");
     ui_knob(c[1].x + cw * 0.7f, c[1].y + 152, 46, P_RESONANCE, C_AMBER, "Ressonância");

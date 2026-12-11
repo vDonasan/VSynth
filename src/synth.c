@@ -34,6 +34,7 @@ void synth_load_params(Synth *s)
     p->osc2_detune = param_s(P_DETUNE);
     p->osc_mix     = param_s(P_OSC_MIX);
     p->cutoff      = param_s(P_CUTOFF);
+    p->filter_type = param_geti(P_FILTER_TYPE);
     p->resonance   = param_s(P_RESONANCE);
     p->amp_env     = (AdsrParams){param_get(P_ATTACK), param_get(P_DECAY), param_get(P_SUSTAIN), param_get(P_RELEASE)};
     p->filt_env    = (AdsrParams){param_get(P_FATTACK), param_get(P_FDECAY), param_get(P_FSUSTAIN), param_get(P_FRELEASE)};
@@ -252,7 +253,7 @@ static void voice_start(Synth *s, Voice *v, int note, float exact_note, float ve
             v->uph1[k] = (h & 0xffff) / 65536.0f;
             v->uph2[k] = (h >> 16) / 65536.0f;
         }
-        v->ic1eq = v->ic2eq = v->ic1r = v->ic2r = 0.0f;
+        memset(v->fs, 0, sizeof v->fs);
         v->amp_env.level = v->filt_env.level = 0.0f;
     }
     /* Reaproveita o nível atual do envelope: evita estalo ao redisparar. */
@@ -433,6 +434,7 @@ void synth_render_stereo(Synth *s, float *out, float *out_r, int frames)
     const float level_coef = 1.0f - expf(-1.0f / (0.015f * sr));
     const float detune_mul = exp2f(p->osc2_detune / 12.0f);
     const float k = 2.0f - 1.95f * p->resonance; /* amortecimento do filtro */
+    const int ftype = p->filter_type;
     const float damp_coef = 1.0f - expf(-1.0f / (0.003f * sr)); /* sai do abafado em ~3 ms */
     const float kill_mul  = expf(-1.0f / (0.0015f * sr));        /* -60 dB em ~10 ms */
     /* uníssono: razão de frequência de cada cópia */
@@ -509,26 +511,14 @@ void synth_render_stereo(Synth *s, float *out, float *out_r, int frames)
             /* Filtro de variáveis de estado (topologia de Simper/Cytomic) */
             if (!v->pending && v->damp > 0.0f) { v->damp -= v->damp * damp_coef; if (v->damp < 1e-3f) v->damp = 0.0f; }
             float fc = clampf(p->cutoff * exp2f(dst[DST_CUTOFF] - DAMP_OCTAVES * v->damp), 20.0f, sr * 0.45f);
-            float g  = tanf(PI_F * fc / sr);
-            float a1 = 1.0f / (1.0f + g * (g + k));
-            float a2 = g * a1, a3 = g * a2;
-            float v3 = x - v->ic2eq;
-            float v1 = a1 * v->ic1eq + a2 * v3;
-            float v2 = v->ic2eq + a2 * v->ic1eq + a3 * v3;
-            v->ic1eq = 2.0f * v1 - v->ic1eq;
-            v->ic2eq = 2.0f * v2 - v->ic2eq;
+            FiltCoef fcf;
+            filt_coef(&fcf, tanf(PI_F * fc / sr), k, ftype);
+            float v2 = filt_run(v->fs[0], x, &fcf, ftype);
             float v2r = v2;
-            if (stereo) { /* o mesmo filtro, no canal direito */
-                float xr = (1.0f - mix) * o1r + mix * o2r;
-                float w3 = xr - v->ic2r;
-                float w1 = a1 * v->ic1r + a2 * w3;
-                v2r = v->ic2r + a2 * v->ic1r + a3 * w3;
-                v->ic1r = 2.0f * w1 - v->ic1r;
-                v->ic2r = 2.0f * v2r - v->ic2r;
-            } else { /* acompanha: ligar o estéreo no meio da nota não estala */
-                v->ic1r = v->ic1eq;
-                v->ic2r = v->ic2eq;
-            }
+            if (stereo) /* o mesmo filtro, no canal direito */
+                v2r = filt_run(v->fs[1], (1.0f - mix) * o1r + mix * o2r, &fcf, ftype);
+            else /* acompanha: ligar o estéreo no meio da nota não estala */
+                memcpy(v->fs[1], v->fs[0], sizeof v->fs[0]);
 
             /* VCA */
             float gain = amp * (0.35f + 0.65f * v->velocity) * clampf(1.0f + dst[DST_AMP], 0.0f, 2.0f) *
