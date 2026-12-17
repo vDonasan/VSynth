@@ -48,7 +48,7 @@ FetchContent_Populate(miniaudio)  # só o cabeçalho
 
 set(CORE_SOURCES
   src/params.c src/synth.c src/fx.c src/gtrfx.c src/arp.c src/looper.c
-  src/pitch.c src/guitar.c src/chord.c src/gtr_direct.c src/undo.c src/cab_irs.c src/userdir.c
+  src/pitch.c src/guitar.c src/chord.c src/gtr_direct.c src/undo.c src/cab_irs.c src/userdir.c src/filedlg.c
     src/drift.c src/engine.c src/recorder.c src/i18n.c src/i18n_table.c)
 
 # Núcleo de áudio (sem interface), usado pelo app e pelos testes
@@ -63,6 +63,9 @@ if(UNIX)
 endif()
 if(APPLE)
   target_link_libraries(synthcore PUBLIC "-framework CoreFoundation")  # idioma do sistema
+endif()
+if(WIN32)
+  target_link_libraries(synthcore PUBLIC comdlg32) # janela "abrir arquivo" (IR)
 endif()
 
 # Fontes Inter embutidas no executável (licença em assets/fonts/OFL-Inter.txt)

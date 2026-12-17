@@ -396,10 +396,13 @@ the same interface for both, or ASIO, is still the lowest-latency setup.
     the cabinet: **Clássica** (filters) or a recording of a real cabinet
     (impulse response): 4x12 (versatile), Twin (clean), AC30 (crunch),
     Bassman (blues), Marshall (rock), Mesa (heavy), 1x12 (lead). All come
-    out at the same volume. **Sua IR** (Your IR): drag any cabinet IR
-    `.wav` onto the app window; it is copied to the user data folder
+    out at the same volume. **Sua IR** (Your IR): click the folder button
+    next to the list (in the app or the plugin) or drag a cabinet IR `.wav`
+    onto the app window; it is copied to the user data folder
     (`%APPDATA%\VirtualSynth`, `~/Library/Application Support/Virtual
-    Synth` or `~/.local/share/VirtualSynth`), so the plugins use it too.
+    Synth` or `~/.local/share/VirtualSynth`), so the app and every plugin
+    use it; open windows pick up a new one within a second. On Linux the
+    file window needs zenity or kdialog.
   - **Modulação** (Modulation): chorus, phaser or tremolo.
   - **Delay** (free or in time with the BPM) and **Reverb**.
 

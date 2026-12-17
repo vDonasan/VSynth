@@ -28,6 +28,7 @@
 #include "ui.h"
 #include "undo.h"
 #include "userdir.h"
+#include "filedlg.h"
 #include "version.h"
 #ifndef GUI_PLUGIN
 #include "update.h"
@@ -1664,15 +1665,24 @@ static void tab_guitar(Gui *g)
     ui_knob_bipolar(ax + aw * 0.5f, r[2].y + 214, 46, P_GFX_AMP_MID, k1, "Médios");
     ui_knob_bipolar(ax + aw * 0.8f, r[2].y + 214, 46, P_GFX_AMP_TREBLE, k1, "Agudos");
     {
-        Rectangle cr = {ax + 14, r[2].y + 268, aw - 28, 26};
         int ct = param_geti(P_GFX_CAB_TYPE);
+        Rectangle cr = {ax + 14, r[2].y + 268, aw - 28 - (ct == 8 ? 32 : 0), 26};
+        if (ct == 8) {
+            Rectangle fb = {cr.x + cr.width + 6, cr.y, 26, 26};
+            if (ui_button_icon(fb, "folder", "Escolher um arquivo .wav de IR") && !filedlg_busy()) {
+                filedlg_open_wav(tr("Escolha uma IR de caixa (.wav)"));
+                set_status(g, "Escolha o arquivo .wav na janela que abriu");
+            }
+        }
         ui_tooltip(cr, param_help(P_GFX_CAB_TYPE));
         if (ui_dropdown(cr, param_def(P_GFX_CAB_TYPE)->choices, &ct, DD_CAB)) {
             param_set(P_GFX_CAB_TYPE, (float)ct);
             param_set(P_GFX_CAB, 1);
-            if (ct == 8 && gtrfx_user_ir_len(&g->e->gfx) <= 0)
-                set_status(g, PLUGIN ? "Sua IR: arraste um .wav de IR para a janela do app (o plugin usa a mesma)"
-                                     : "Sua IR: arraste um arquivo .wav de IR para esta janela");
+            if (ct == 8 && gtrfx_user_ir_len(&g->e->gfx) <= 0) {
+                if (!filedlg_busy()) filedlg_open_wav(tr("Escolha uma IR de caixa (.wav)"));
+                set_status(g, PLUGIN ? "Sua IR: escolha o arquivo .wav na janela que abriu"
+                                     : "Sua IR: escolha o arquivo .wav na janela que abriu (ou arraste para cá)");
+            }
         }
     }
 
@@ -2746,9 +2756,64 @@ static void draw_status_bar(Gui *g)
 
 /* Um quadro da interface: o app chama no seu laço; o plugin, a cada
    redesenho da janela que a DAW deu. */
+/* Usa um .wav como "Sua IR": testa (um arquivo ruim não apaga a IR atual),
+   copia para a pasta de dados (o app e os plugins leem de lá; as outras
+   janelas abertas percebem a troca) e escolhe a caixa "Sua IR". */
+static void load_user_ir_file(Gui *g, const char *src)
+{
+    char dst[1024], tmp[1100];
+    if (user_ir_path(dst, sizeof dst) < 0) return;
+    int n = gtrfx_load_user_ir(&g->e->gfx, src);
+    if (n <= 0) {
+        set_status(g, "Não deu para ler esse .wav (use PCM 16/24/32 bits ou float)");
+        return;
+    }
+    if (strcmp(src, dst)) {
+        /* grava ao lado e troca de nome: ninguém lê um arquivo pela metade */
+        snprintf(tmp, sizeof tmp, "%s.novo", dst);
+        FILE *in = fopen(src, "rb"), *out = in ? fopen(tmp, "wb") : NULL;
+        char buf[16384];
+        size_t k;
+        bool ok = out != NULL;
+        while (ok && (k = fread(buf, 1, sizeof buf, in)) > 0) ok = fwrite(buf, 1, k, out) == k;
+        if (in) fclose(in);
+        if (out && fclose(out) != 0) ok = false;
+        if (ok) {
+            remove(dst);
+            ok = rename(tmp, dst) == 0;
+        }
+        if (!ok) remove(tmp);
+    }
+    gtrfx_user_ir_mark(&g->e->gfx);
+    param_set(P_GFX_CAB_TYPE, 8);
+    param_set(P_GFX_CAB, 1);
+    param_set(P_GFX_AMP_ON, 1);
+    const char *name = src;
+    for (const char *c = src; *c; c++)
+        if (*c == '/' || *c == '\\') name = c + 1;
+    char m[300];
+    snprintf(m, sizeof m, tr("IR carregada: %s (%.0f ms). Caixa: Sua IR"), name, 1000.0 * n / g->e->sr);
+    set_status(g, m);
+}
+
+/* janela "abrir arquivo" (botão da pasta) e troca feita por outra janela */
+static void poll_user_ir(Gui *g)
+{
+    char path[2048];
+    int r = filedlg_poll(path, sizeof path);
+    if (r > 0) load_user_ir_file(g, path);
+    else if (r < 0) set_status(g, "Nenhum arquivo escolhido");
+    static double next;
+    double now = GetTime();
+    if (now >= next) {
+        next = now + 1.0;
+        if (gtrfx_user_ir_check(&g->e->gfx) && param_geti(P_GFX_CAB_TYPE) == 8)
+            set_status(g, "A IR mudou em outra janela: carregada aqui também");
+    }
+}
+
 #ifndef GUI_PLUGIN
-/* um .wav arrastado para a janela vira a "Sua IR" da caixa da guitarra:
-   é copiado para a pasta de dados (o app e os plugins leem de lá) */
+/* um .wav arrastado para a janela vira a "Sua IR" da caixa da guitarra */
 static void handle_drop(Gui *g)
 {
     if (!IsFileDropped()) return;
@@ -2759,28 +2824,7 @@ static void handle_drop(Gui *g)
             set_status(g, "Arraste um arquivo .wav de IR de caixa");
             continue;
         }
-        char dst[1024];
-        if (user_ir_path(dst, sizeof dst) < 0) break;
-        /* testa antes de copiar: um arquivo ruim não apaga a IR atual */
-        int n = gtrfx_load_user_ir(&g->e->gfx, src);
-        if (n <= 0) {
-            set_status(g, "Não deu para ler esse .wav (use PCM 16/24/32 bits ou float)");
-            break;
-        }
-        if (strcmp(src, dst)) {
-            FILE *in = fopen(src, "rb"), *out = in ? fopen(dst, "wb") : NULL;
-            char buf[16384];
-            size_t k;
-            while (out && (k = fread(buf, 1, sizeof buf, in)) > 0) fwrite(buf, 1, k, out);
-            if (in) fclose(in);
-            if (out) fclose(out);
-        }
-        param_set(P_GFX_CAB_TYPE, 8);
-        param_set(P_GFX_CAB, 1);
-        param_set(P_GFX_AMP_ON, 1);
-        char m[300];
-        snprintf(m, sizeof m, tr("IR carregada: %s (%.0f ms). Caixa: Sua IR"), GetFileName(src), 1000.0 * n / g->e->sr);
-        set_status(g, m);
+        load_user_ir_file(g, src);
         break;
     }
     UnloadDroppedFiles(fl);
@@ -2873,6 +2917,7 @@ static void gui_frame(Gui *g)
     draw_scope(g, (Rectangle){12, 572, 1256, 46});
     draw_piano(g, (Rectangle){12, 634, 1256, 130});
     handle_undo(g);
+    poll_user_ir(g);
     draw_status_bar(g);
     ui_modal_content();
     if (g->save_open) draw_save_popup(g);

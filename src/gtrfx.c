@@ -3,6 +3,7 @@
 #include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
+#include <sys/stat.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -111,14 +112,7 @@ int gtrfx_init(GtrFx *g, float sr)
     if (!g->ir || !g->ir_hist || !g->user_ir) return -1;
     g->ir_loaded = -1;
     /* a IR do usuário fica numa pasta só, compartilhada pelo app e plugins */
-    char path[1024];
-    if (user_ir_path(path, sizeof path) == 0) {
-        FILE *f = fopen(path, "rb");
-        if (f) {
-            fclose(f);
-            gtrfx_load_user_ir(g, path);
-        }
-    }
+    gtrfx_user_ir_check(g);
     return 0;
 }
 
@@ -411,6 +405,28 @@ int gtrfx_load_user_ir(GtrFx *g, const char *path)
 }
 
 int gtrfx_user_ir_len(GtrFx *g) { return g->user_len; }
+
+static long long ir_file_stamp(char *path, size_t cap)
+{
+    struct stat st;
+    if (user_ir_path(path, cap) < 0 || stat(path, &st) != 0) return 0;
+    return (long long)st.st_mtime * 1000003LL + (long long)st.st_size;
+}
+
+int gtrfx_user_ir_check(GtrFx *g)
+{
+    char path[1024];
+    long long s = ir_file_stamp(path, sizeof path);
+    if (!s || s == g->user_stamp) return 0;
+    g->user_stamp = s;
+    return gtrfx_load_user_ir(g, path) > 0;
+}
+
+void gtrfx_user_ir_mark(GtrFx *g)
+{
+    char path[1024];
+    g->user_stamp = ir_file_stamp(path, sizeof path);
+}
 
 static void amp(GtrFx *g, float *x, int n)
 {

@@ -38,6 +38,7 @@ typedef struct {
     int         user_len;
     _Atomic int user_ver;
     int         user_seen;
+    long long   user_stamp; /* data+tamanho do sua-ir.wav já lido */
     /* drive / boost (antes do amp) */
     Biquad od_hp, od_tone, od_up[2], od_down[2];
     float  od_tone_set, od_type_set, od_drive_set, od_makeup;
@@ -69,6 +70,11 @@ float gtrfx_auto_gain(const GtrFx *g);
    thread de áudio. Devolve o número de amostras usadas ou < 0 (erro). */
 int  gtrfx_load_user_ir(GtrFx *g, const char *path);
 int  gtrfx_user_ir_len(GtrFx *g);
+/* relê o sua-ir.wav da pasta de dados se ele mudou (outro plugin ou o app
+   trocou a IR). Chamar de vez em quando, fora do áudio. 1 = recarregou */
+int  gtrfx_user_ir_check(GtrFx *g);
+/* anota o arquivo atual como já lido (depois de gravá-lo) */
+void gtrfx_user_ir_mark(GtrFx *g);
 /* reamostra uma IR (sinc com janela); devolve o tamanho de saída */
 int  gtrfx_resample_ir(const float *in, int n, float sr_in, float *out, int max, float sr_out);
 

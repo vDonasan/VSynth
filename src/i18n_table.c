@@ -876,5 +876,12 @@ const I18nPair I18N_EN[] = {
     {"Próximo", "Next"},
     {"Concluir", "Finish"},
     {"Configuração pronta. Bom som!", "Setup done. Enjoy!"},
+    {"Escolher um arquivo .wav de IR", "Choose an IR .wav file"},
+    {"Escolha uma IR de caixa (.wav)", "Choose a cabinet IR (.wav)"},
+    {"Escolha o arquivo .wav na janela que abriu", "Choose the .wav file in the window that opened"},
+    {"Sua IR: escolha o arquivo .wav na janela que abriu", "Your IR: choose the .wav file in the window that opened"},
+    {"Sua IR: escolha o arquivo .wav na janela que abriu (ou arraste para cá)", "Your IR: choose the .wav file in the window that opened (or drag it here)"},
+    {"Nenhum arquivo escolhido", "No file chosen"},
+    {"A IR mudou em outra janela: carregada aqui também", "The IR changed in another window: loaded here too"},
 };
 const int I18N_EN_COUNT = (int)(sizeof I18N_EN / sizeof I18N_EN[0]);

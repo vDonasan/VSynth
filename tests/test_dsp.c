@@ -1136,6 +1136,17 @@ static void test_cab_ir(void)
            snr, lag_best, ok ? "ok" : "ERRO");
     CHECK(ok, "IR do usuário não soou como a mesma IR embutida");
     free(a); free(b);
+
+    /* outra janela (app ou outro plugin) troca o arquivo: quem está aberto percebe */
+    static GtrFx gx;
+    gtrfx_init(&gx, SR);
+    int ok2 = gtrfx_user_ir_len(&gx) > 0 && gtrfx_user_ir_check(&gx) == 0;
+    int before = gtrfx_user_ir_len(&gx);
+    wav24_write(path, w, 120 + nw / 2, 44100); /* outra IR (metade do tamanho) */
+    ok2 &= gtrfx_user_ir_check(&gx) == 1 && gtrfx_user_ir_len(&gx) != before && gtrfx_user_ir_check(&gx) == 0;
+    gtrfx_free(&gx);
+    printf("  IR trocada por outra janela é relida %s\n", ok2 ? "ok" : "ERRO");
+    CHECK(ok2, "IR trocada no disco não foi relida");
     remove(path);
 }
 
