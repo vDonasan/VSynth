@@ -39,7 +39,7 @@
 #define REC_DIR    "gravacoes"
 #define MAX_USER_PRESETS 64
 
-enum { DD_PRESET = 1, DD_OUT, DD_IN, DD_MIDI, DD_MOUT, DD_CH, DD_MOD = 20, DD_LFO_SHAPE = 60, DD_LFO_SYNC, DD_FILTER, DD_CAB, DD_WHAM };
+enum { DD_PRESET = 1, DD_OUT, DD_IN, DD_MIDI, DD_MOUT, DD_CH, DD_MOD = 20, DD_LFO_SHAPE = 60, DD_LFO_SYNC, DD_FILTER, DD_CAB, DD_WHAM, DD_DRUM, DD_DRUM_FILL };
 enum { TB_SAVE = 1, TB_SEARCH };
 
 #ifdef GUI_PLUGIN
@@ -1849,7 +1849,7 @@ static void tempo_card(Gui *g, Rectangle r)
         ui_tooltip(st, "No plugin, o andamento vem da DAW (arpejador e delay sincronizado seguem o projeto).");
         return;
     }
-    int beat = atomic_load(&g->e->beat);
+    int beat = param_geti(P_DRUM_ON) && drums_ready() ? atomic_load(&g->e->drums.st_beat) : atomic_load(&g->e->beat);
     for (int i = 0; i < 4; i++) ui_led(r.x + r.width - 74 + i * 17.0f, r.y + 19, 5, i == beat, i == 0 ? C_AMBER : C_TEXT);
     bool wide = r.width >= 300;
     Rectangle st = {r.x + 14, r.y + 42, wide ? 150 : r.width - 28, 56};
@@ -1881,6 +1881,7 @@ static void tempo_card(Gui *g, Rectangle r)
     float y = tap.y + tap.height + 16;
     ui_text("Metrônomo", r.x + 14, y + 4, 12.5f, UI_REGULAR, C_TEXT);
     ui_param_switch((Rectangle){r.x + r.width - 58, y, 44, 24}, P_METRO_ON, C_AMBER);
+    if (r.height < 220) return; /* aba Looper: o volume fica no cartão da bateria */
     ui_knob(r.x + r.width / 2, y + 76, 44, P_METRO_VOL, C_AMBER, "Vol. metrônomo");
 }
 
@@ -1979,6 +1980,53 @@ static void tab_arp(Gui *g)
 }
 
 /* ---------- looper ---------- */
+/* bateria (aba Looper): grooves de bateristas de verdade no BPM do programa */
+static void drums_card(Gui *g, Rectangle r)
+{
+    Drums *d = &g->e->drums;
+    ui_card(r, "BATERIA", C_GREEN);
+    Rectangle sw = {r.x + r.width - 58, r.y + 8, 44, 24};
+    bool was = param_geti(P_DRUM_ON);
+    ui_param_switch(sw, P_DRUM_ON, C_GREEN);
+    ui_tooltip(sw, param_help(P_DRUM_ON));
+    if (param_geti(P_DRUM_ON) && !drums_ready()) { /* descompacta o kit na 1ª vez (~0,1 s) */
+        if (!drums_prepare()) {
+            param_set(P_DRUM_ON, 0);
+            set_status(g, "Não deu para carregar o kit da bateria");
+        }
+    }
+    if (!was && param_geti(P_DRUM_ON)) set_status(g, "Bateria ligada: o andamento é o BPM acima");
+    float x = r.x + 14, w = r.width - 28, y = r.y + 40;
+    int st = param_geti(P_DRUM_STYLE);
+    Rectangle sr = {x, y, w, 30};
+    ui_tooltip(sr, param_help(P_DRUM_STYLE));
+    if (ui_dropdown(sr, param_def(P_DRUM_STYLE)->choices, &st, DD_DRUM)) {
+        param_set(P_DRUM_STYLE, (float)st);
+        char t[120];
+        snprintf(t, sizeof t, tr("%s: gravado a %.0f BPM (o tempo segue o BPM daqui)"), DRUM_GROOVES[st].name, DRUM_GROOVES[st].bpm);
+        set_status(g, t);
+    }
+    y += 40;
+    int fe = param_geti(P_DRUM_FILL_EVERY);
+    Rectangle fr = {x, y, w - 112, 30};
+    ui_tooltip(fr, param_help(P_DRUM_FILL_EVERY));
+    if (ui_dropdown(fr, param_def(P_DRUM_FILL_EVERY)->choices, &fe, DD_DRUM_FILL)) param_set(P_DRUM_FILL_EVERY, (float)fe);
+    Rectangle fb = {x + w - 104, y, 104, 30};
+    bool filling = atomic_load(&d->st_fill) && param_geti(P_DRUM_ON);
+    if (ui_button(fb, "Virada", filling ? UI_BTN_AMBER : UI_BTN_NORMAL) && param_geti(P_DRUM_ON)) drums_fill(d);
+    ui_tooltip(fb, "Faz uma virada no próximo compasso (e bate o prato no seguinte).");
+    y += 42;
+    ui_text("Junto com o looper", x, y + 4, 12.5f, UI_REGULAR, C_TEXT);
+    Rectangle ls = {x + w - 44, y, 44, 24};
+    ui_param_switch(ls, P_DRUM_LOOP_SYNC, C_GREEN);
+    ui_tooltip((Rectangle){x, y, w, 24}, param_help(P_DRUM_LOOP_SYNC));
+    y += 36;
+    ui_knob(x + w * 0.27f, y + 36, 40, P_DRUM_VOL, C_GREEN, "Vol. bateria");
+    ui_knob(x + w * 0.73f, y + 36, 40, P_METRO_VOL, C_AMBER, "Vol. metrônomo");
+    ui_text("Grooves: Groove MIDI Dataset (Google, CC BY 4.0)", x, r.y + r.height - 32, 10, UI_REGULAR, C_TEXT2);
+    ui_text("Kit: MuldjordKit (DrumGizmo, CC BY 4.0)", x, r.y + r.height - 18, 10, UI_REGULAR, C_TEXT2);
+}
+
 static void tab_looper(Gui *g)
 {
     Rectangle area = {324, 118, 944, 446};
@@ -2027,7 +2075,9 @@ static void tab_looper(Gui *g)
     ui_text("3. Gravar por cima para somar camadas.   Desfazer apaga a última.", c.x + 28, c.y + c.height - 52, 12, UI_REGULAR, C_TEXT2);
     ui_text("Grava o som com efeitos; o metrônomo fica de fora. Enter = botão vermelho.", c.x + 28, c.y + c.height - 34, 12, UI_REGULAR, C_TEXT2);
 
-    tempo_card(g, (Rectangle){c.x + c.width + 10, area.y, area.width - c.width - 10, area.height});
+    Rectangle right = {c.x + c.width + 10, area.y, area.width - c.width - 10, area.height};
+    tempo_card(g, (Rectangle){right.x, right.y, right.width, 152});
+    drums_card(g, (Rectangle){right.x, right.y + 162, right.width, right.height - 162});
 }
 
 /* ---------- saída MIDI ---------- */
@@ -2985,6 +3035,8 @@ static void gui_frame(Gui *g)
     draw_piano(g, (Rectangle){12, 634, 1256, 130});
     handle_undo(g);
     poll_user_ir(g);
+    /* bateria ligada (de uma sessão anterior, por exemplo): kit pronto */
+    if (param_geti(P_DRUM_ON) && !drums_ready() && !drums_prepare()) param_set(P_DRUM_ON, 0);
     draw_status_bar(g);
     ui_modal_content();
     if (g->save_open) draw_save_popup(g);

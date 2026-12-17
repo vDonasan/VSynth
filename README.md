@@ -123,6 +123,10 @@ folder (`%APPDATA%\VirtualSynth\presets` on Windows,
     output and the harmonizer work here too; with the arpeggiator on, it plays
     instead of the string
 - **Plugin:** CLAP and VST3 for REAPER and other DAWs (see above)
+- **Drums for practice:** 22 grooves played by real drummers (rock, pop,
+  blues shuffle, funk, soul, disco, hip-hop, reggae, country, jazz, bossa
+  nova, samba, baião, ijexá, afrobeat and more) on a recorded acoustic kit,
+  at the program's BPM, with fills, locked to the looper
 - **Looper:** record, loop, overdub and undo (up to 60 s), with metronome
 - **Presets:** 48 factory presets in 8 categories (Lead, Pad, Bass, Keys,
   Pluck, Arpeggio, Guitar, Pedals) plus your own, with a browser and search.
@@ -431,6 +435,16 @@ the same interface for both, or ASIO, is still the lowest-latency setup.
 - **Looper:** **Gravar** (Record) → play → **Fechar o loop** (Close loop) →
   **Gravar por cima** (Overdub)... The **Enter** key presses the big button, so
   you don't have to let go of the guitar.
+- **Bateria** (Drums, in the Looper tab): turn it on and pick a style. The
+  grooves were played by real drummers (Groove MIDI Dataset) and sound on a
+  recorded acoustic kit (MuldjordKit); each hit keeps the drummer's own
+  timing and strength, scaled to the **BPM** above. **Viradas** (fills) every
+  4 or 8 bars or only with the **Virada** button, followed by a crash. With
+  **Junto com o looper** (locked to the looper), starting a recording takes
+  the drums back to bar 1 and closing it ends the loop at the end of a bar
+  (pressed just after a bar line, it cuts there; otherwise it records to the
+  end of the bar). The drums are not recorded into the loop (they keep
+  playing under it) but they are in the WAV recording.
 - **Saída MIDI** (MIDI out): in **Enviar** (Send), choose **Guitarra** (only
   the played guitar note, with bends) or **Tudo** (also keyboard, harmony and
   arpeggio). Then choose the destination:
@@ -543,6 +557,9 @@ src/
   cab_irs.c     bundled guitar cabinet impulse responses (from Guitarix)
   userdir.c     user data folder shared by the app and the plugins
   undo.c        undo/redo snapshots of the sound parameters
+  drums.c       practice drums: kit player and groove scheduler
+  drum_grooves.c  real drummers' grooves (generated from the Groove MIDI Dataset)
+  filedlg.c     system file window (choose an IR .wav)
   gtrfx.c       the guitar's own pedals: gate, compressor, octave/whammy, wah, overdrive/boost, amp (2x
                 oversampled) with tone stack and cabinet, modulation,
                 delay, reverb
@@ -662,3 +679,15 @@ The Inter font is under the SIL Open Font License
 (`src/cab_irs.c`) come from [Guitarix](https://github.com/brummer10/guitarix)
 (Hermann Meyer, James Warden, Andreas Degert, Pete Shorthose), GPL 2 or
 later; here only their volume was evened out.
+
+The drums use the [Groove MIDI Dataset](https://magenta.tensorflow.org/datasets/groove)
+by Google Magenta (Jon Gillick, Adam Roberts, Jesse Engel, Douglas Eck and
+David Bamman, "Learning to Groove with Inverse Sequence Transformations",
+ICML 2019), CC BY 4.0: 2-bar loops and 1-bar fills were cut from the
+recordings and mapped to the kit (`src/drum_grooves.c`, made by
+`tools/drums_grooves.py`). The kit is the
+[MuldjordKit](https://github.com/sfzinstruments/DrumGizmo.MuldjordKit) by
+Lars Muldjord / DrumGizmo, CC BY 4.0: its close, overhead and room mics were
+mixed to stereo and a few hits per drum were kept
+(`assets/drums/drum_kit.flac`, made by `tools/drums_mix.py`). Both licenses
+are in `assets/drums/`.

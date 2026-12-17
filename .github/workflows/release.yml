@@ -69,6 +69,7 @@ jobs:
           cp build/VirtualSynth.clap VirtualSynth-Linux/Plugins/
           cp -r "$(find build -maxdepth 3 -type d -name VirtualSynth.vst3 | head -1)" VirtualSynth-Linux/Plugins/
           cp LICENSE VirtualSynth-Linux/
+          mkdir -p VirtualSynth-Linux/licencas && cp assets/drums/LICENSE-*.txt assets/fonts/OFL-Inter.txt VirtualSynth-Linux/licencas/
           cp packaging/LEIA-ME-Linux.txt VirtualSynth-Linux/LEIA-ME.txt
           tar czf VirtualSynth-Linux.tar.gz VirtualSynth-Linux
       - name: Atualização pelo próprio app (de ponta a ponta, numa cópia)
@@ -126,6 +127,7 @@ jobs:
           cp build-win/VirtualSynth.clap build-win/VirtualSynth.vst3 VirtualSynth-Windows/Plugins/
           x86_64-w64-mingw32-strip VirtualSynth-Windows/Plugins/*
           cp LICENSE VirtualSynth-Windows/LICENSE.txt
+          mkdir -p VirtualSynth-Windows/licencas && cp assets/drums/LICENSE-*.txt assets/fonts/OFL-Inter.txt VirtualSynth-Windows/licencas/
           cp packaging/LEIA-ME-Windows.txt VirtualSynth-Windows/LEIA-ME.txt
           zip -r VirtualSynth-Windows.zip VirtualSynth-Windows
       - uses: actions/upload-artifact@v5
@@ -204,6 +206,7 @@ jobs:
           cp -R "$(find build -maxdepth 3 -type d -name VirtualSynth.vst3 -prune | head -1)" VirtualSynth-macOS/Plugins/
           codesign --force --deep --sign - VirtualSynth-macOS/Plugins/VirtualSynth.clap VirtualSynth-macOS/Plugins/VirtualSynth.vst3
           cp LICENSE VirtualSynth-macOS/
+          mkdir -p VirtualSynth-macOS/licencas && cp assets/drums/LICENSE-*.txt assets/fonts/OFL-Inter.txt VirtualSynth-macOS/licencas/
           cp packaging/LEIA-ME-macOS.txt VirtualSynth-macOS/LEIA-ME.txt
           ditto -c -k --keepParent VirtualSynth-macOS VirtualSynth-macOS.zip
       - name: Atualização pelo próprio app (de ponta a ponta, numa cópia)

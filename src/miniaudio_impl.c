@@ -6,6 +6,8 @@
    0x2 = COINIT_APARTMENTTHREADED. */
 #define MA_COINIT_VALUE 0x2
 #define MA_NO_ENCODING
-#define MA_NO_DECODING
+/* decodificação só de FLAC: o kit da bateria vem embutido assim */
+#define MA_NO_WAV
+#define MA_NO_MP3
 #define MA_NO_GENERATION
 #include "miniaudio.h"

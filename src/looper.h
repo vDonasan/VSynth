@@ -19,6 +19,8 @@ typedef struct {
     int        can_undo;
     int        od_start, od_count; /* trecho salvo para desfazer o overdub */
     atomic_int cmd;
+    int        quant;    /* > 0: a gravação fecha num múltiplo disto (um compasso) */
+    int        close_at; /* gravando até aqui (fechamento esperando o compasso) */
     /* para a interface */
     atomic_int st_state, st_pos, st_len;
 } Looper;

@@ -48,11 +48,18 @@ FetchContent_Populate(miniaudio)  # só o cabeçalho
 
 set(CORE_SOURCES
   src/params.c src/synth.c src/fx.c src/gtrfx.c src/arp.c src/looper.c
-  src/pitch.c src/guitar.c src/chord.c src/gtr_direct.c src/undo.c src/cab_irs.c src/userdir.c src/filedlg.c
+  src/pitch.c src/guitar.c src/chord.c src/gtr_direct.c src/undo.c src/cab_irs.c src/userdir.c src/filedlg.c src/drums.c src/drum_grooves.c
     src/drift.c src/engine.c src/recorder.c src/i18n.c src/i18n_table.c)
 
 # Núcleo de áudio (sem interface), usado pelo app e pelos testes
-add_library(synthcore STATIC ${CORE_SOURCES} src/miniaudio_impl.c)
+# Kit da bateria (MuldjordKit, CC BY 4.0) embutido como FLAC
+set(DRUM_KIT_C ${CMAKE_BINARY_DIR}/drum_kit_flac.c)
+add_custom_command(OUTPUT ${DRUM_KIT_C}
+  COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_SOURCE_DIR}/assets/drums/drum_kit.flac
+          -DOUT=${DRUM_KIT_C} -DNAME=drum_kit_flac -P ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
+  DEPENDS ${CMAKE_SOURCE_DIR}/assets/drums/drum_kit.flac ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
+  COMMENT "Embutindo o kit da bateria")
+add_library(synthcore STATIC ${CORE_SOURCES} src/miniaudio_impl.c ${DRUM_KIT_C})
 target_include_directories(synthcore PUBLIC src ${miniaudio_SOURCE_DIR})
 # dentro dos plugins, só a entrada do plugin fica visível para o host
 set_target_properties(synthcore PROPERTIES C_VISIBILITY_PRESET hidden)

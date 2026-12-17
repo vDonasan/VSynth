@@ -19,6 +19,7 @@
 #include "guitar.h"
 #include "gtr_direct.h"
 #include "looper.h"
+#include "drums.h"
 #include "queue.h"
 #include "synth.h"
 
@@ -64,6 +65,7 @@ typedef struct {
     GtrFx  gfx;    /* efeitos só da guitarra */
     Arp    arp;
     Looper looper;
+    Drums  drums;
     Guitar guitar;
     /* a análise da guitarra foi feita para ~48 kHz: em projetos de 88,2 kHz
        ou mais (plugin) ela recebe uma cópia reduzida (filtro + 1 de cada D) */

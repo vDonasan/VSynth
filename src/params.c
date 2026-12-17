@@ -1,4 +1,5 @@
 #include "params.h"
+#include "drum_groove_names.h"
 
 #include <math.h>
 #include <stdatomic.h>
@@ -165,6 +166,11 @@ static const ParamDef DEFS[P_COUNT] = {
     [P_GFX_WHAM_INT] = {"gfx_whammy_intervalo", "Intervalo", 0, 6, 1, K_CHOICE, "",
                         "+2 oitavas;+1 oitava;+5ª;+4ª;-1 tom;-1 oitava;-2 oitavas", 0},
     [P_GFX_WHAM_POS] = {"gfx_whammy_pedal", "Pedal", 0, 1, 1, K_LIN, "%", NULL, 0},
+    [P_DRUM_ON]      = {"bateria", "Bateria", 0, 1, 0, K_BOOL, "", NULL, F_NOPRESET},
+    [P_DRUM_STYLE]   = {"bateria_estilo", "Estilo", 0, DRUM_GROOVE_N - 1, 0, K_CHOICE, "", DRUM_GROOVE_NAMES, F_NOPRESET},
+    [P_DRUM_VOL]     = {"bateria_vol", "Volume", -30, 6, -6, K_LIN, "dB", NULL, F_NOPRESET},
+    [P_DRUM_FILL_EVERY] = {"bateria_viradas", "Viradas", 0, 2, 2, K_CHOICE, "", "Só no botão;A cada 4 compassos;A cada 8 compassos", F_NOPRESET},
+    [P_DRUM_LOOP_SYNC]  = {"bateria_looper", "Junto com o looper", 0, 1, 1, K_BOOL, "", NULL, F_NOPRESET},
     [P_FILTER_TYPE] = {"filtro_tipo", "Tipo", 0, 3, 0, K_CHOICE, "", "Passa-baixa 12 dB;Passa-baixa 24 dB;Passa-alta;Passa-banda", 0},
     [P_GTR_AUTO]    = {"gtr_nivel_auto", "Nível automático", 0, 1, 1, K_BOOL, "", NULL, F_NOPRESET},
     [P_GTR_CHORDS]  = {"gtr_acordes", "Acordes", 0, 1, 0, K_BOOL, "", NULL, F_NOPRESET},
@@ -524,6 +530,11 @@ static const char *HELP[P_COUNT] = {
     [P_GFX_OCT_DRY]  = "Volume do som original da corda.",
     [P_GFX_WHAM_INT] = "Até onde o Whammy leva a nota com o Pedal no fim.",
     [P_GFX_WHAM_POS] = "Modo Whammy: 0 = nota original; 100% = o intervalo inteiro. Mova devagar para um bend; ligue um pedal pelo MIDI learn.",
+    [P_DRUM_ON]      = "Liga a bateria. São grooves tocados por bateristas de verdade (Groove MIDI Dataset) num kit acústico gravado (MuldjordKit), no BPM do programa.",
+    [P_DRUM_STYLE]   = "Qual groove a bateria toca. Cada um foi tocado por um baterista de verdade; o andamento segue o BPM.",
+    [P_DRUM_VOL]     = "Volume da bateria.",
+    [P_DRUM_FILL_EVERY] = "De quanto em quanto tempo a bateria faz uma virada (e bate o prato no começo do compasso seguinte). O botão Virada pede uma na hora.",
+    [P_DRUM_LOOP_SYNC]  = "Ao começar a gravar no looper, a bateria volta ao compasso 1; ao fechar a gravação, o loop termina no fim de um compasso. Assim o loop fica no tempo da bateria.",
     [P_FILTER_TYPE]  = "Passa-baixa tira os agudos (24 dB corta mais e soa mais gordo); passa-alta tira os graves; passa-banda deixa só uma faixa em volta do corte.",
     [P_GTR_AUTO]     = "Acerta sozinho o volume da guitarra que entra nos pedais, pela força com que você toca: os amps distorcem e os efeitos aparecem mesmo com a interface baixa. Desligado, vale o botão Ganho.",
     [P_GTR_CHORDS]   = "Acordes (experimental): como Notas, e quando 2 ou 3 notas soam juntas o synth toca o acorde inteiro, uns 90 ms depois da palhetada. Bends não são seguidos no acorde; uma nota só volta ao normal.",

@@ -34,9 +34,24 @@ static void handle_command(Looper *lp, LoopCmd cmd)
     case LCMD_REC: /* botão principal: grava -> toca -> overdub -> toca ... */
         switch (lp->state) {
         case LOOP_EMPTY:
-            lp->state = LOOP_RECORDING; lp->len = 0; lp->pos = 0; lp->can_undo = 0;
+            lp->state = LOOP_RECORDING; lp->len = 0; lp->pos = 0; lp->can_undo = 0; lp->close_at = 0;
             break;
         case LOOP_RECORDING:
+            if (lp->quant > 0 && lp->pos > 0) {
+                /* no tempo da bateria: fecha no compasso. Apertou logo depois
+                   de um compasso (até 1/4 dele)? corta ali e segue tocando de
+                   onde está; senão, grava até o fim do compasso. */
+                int q = lp->quant, whole = lp->pos / q, rest = lp->pos - whole * q;
+                if (whole >= 1 && rest < q / 4) {
+                    lp->len = whole * q;
+                    lp->pos = rest;
+                    lp->state = LOOP_PLAYING;
+                } else {
+                    lp->close_at = (whole + 1) * q;
+                    if (lp->close_at > lp->max_len) lp->close_at = lp->max_len;
+                }
+                break;
+            }
             lp->len = lp->pos > 0 ? lp->pos : 1; lp->pos = 0; lp->state = LOOP_PLAYING;
             break;
         case LOOP_PLAYING:
@@ -53,11 +68,11 @@ static void handle_command(Looper *lp, LoopCmd cmd)
         if (lp->state == LOOP_STOPPED) { lp->state = LOOP_PLAYING; lp->pos = 0; }
         break;
     case LCMD_STOP:
-        if (lp->state == LOOP_RECORDING) lp->len = lp->pos > 0 ? lp->pos : 1;
+        if (lp->state == LOOP_RECORDING) { lp->len = lp->pos > 0 ? lp->pos : 1; lp->close_at = 0; }
         if (lp->state != LOOP_EMPTY) { lp->state = LOOP_STOPPED; lp->pos = 0; }
         break;
     case LCMD_CLEAR:
-        lp->state = LOOP_EMPTY; lp->len = 0; lp->pos = 0; lp->can_undo = 0;
+        lp->state = LOOP_EMPTY; lp->len = 0; lp->pos = 0; lp->can_undo = 0; lp->close_at = 0;
         break;
     case LCMD_UNDO:
         if (lp->can_undo && lp->state != LOOP_RECORDING && lp->state != LOOP_EMPTY) {
@@ -85,7 +100,9 @@ void looper_process(Looper *lp, float *l, float *r, int frames, float volume)
         case LOOP_RECORDING:
             lp->l[lp->pos] = l[i];
             lp->r[lp->pos] = r[i];
-            if (++lp->pos >= lp->max_len) { lp->len = lp->max_len; lp->pos = 0; lp->state = LOOP_PLAYING; }
+            if (++lp->pos >= lp->max_len || (lp->close_at > 0 && lp->pos >= lp->close_at)) {
+                lp->len = lp->pos; lp->pos = 0; lp->state = LOOP_PLAYING; lp->close_at = 0;
+            }
             break;
         case LOOP_PLAYING:
             l[i] += lp->l[lp->pos] * volume;

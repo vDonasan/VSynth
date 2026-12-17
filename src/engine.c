@@ -72,6 +72,7 @@ int engine_init(Engine *e, float sr)
     if (fx_init(&e->fx, sr) < 0) return -1;
     if (gtrfx_init(&e->gfx, sr) < 0) return -1;
     if (looper_init(&e->looper, sr, 60.0f) < 0) return -1;
+    drums_init(&e->drums, sr);
     /* análise da guitarra perto de 48 kHz */
     e->gtr_dec = sr > 66000.0f ? (int)lroundf(sr / 48000.0f) : 1;
     {
@@ -719,7 +720,15 @@ static void engine_process_inner(Engine *e, const float *in, int in_channels, fl
                 e->r[i] += e->gr[i] * gtr_gain;
             }
         }
+        /* bateria junto com o looper: o loop fecha no fim de um compasso */
+        const int sync = param_geti(P_DRUM_LOOP_SYNC) && param_geti(P_DRUM_ON) && drums_ready();
+        e->looper.quant = sync ? drums_bar_frames(&e->drums, bpm) : 0;
+        int was = e->looper.state;
         looper_process(&e->looper, e->l, e->r, n, loop_vol);
+        if (sync && was == LOOP_EMPTY && e->looper.state == LOOP_RECORDING) drums_restart(&e->drums);
+        /* a bateria entra depois do looper: não é gravada no loop (segue tocando
+           por baixo), mas vai para a gravação em WAV */
+        drums_process(&e->drums, e->l, e->r, n, bpm);
         /* o clique do metrônomo à parte: entra no limitador junto (senão
            passava do teto), mas não vai para a gravação */
         float ckl[ENGINE_CHUNK] = {0}, ckr[ENGINE_CHUNK] = {0};

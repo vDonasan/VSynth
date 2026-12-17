@@ -25,6 +25,7 @@
 #include "cab_irs.h"
 #include "gtrfx.h"
 #include "userdir.h"
+#include "drums.h"
 #include "recorder.h"
 #include "synth.h"
 
@@ -2422,6 +2423,106 @@ static void test_test_tone(void)
     CHECK(ok, "som de teste não tocou ou não parou");
 }
 
+/* Bateria: o kit descompacta; cada groove toca todos os golpes num ciclo,
+   em qualquer BPM; viradas a cada 4 compassos; o looper fecha no compasso
+   e a bateria não entra no loop. */
+static void test_drums(void)
+{
+    printf("Teste 12: bateria\n");
+    int ok = drums_prepare();
+    printf("  kit descompactado %s\n", ok ? "ok" : "ERRO");
+    CHECK(ok, "kit da bateria não descompactou");
+    if (!ok) return;
+    static Drums d;
+    static float l[256], r[256];
+    int all = 1, bad = -1;
+    for (int gi = 0; gi < DRUM_GROOVE_COUNT && all; gi++) {
+        for (int k = 0; k < 2; k++) {
+            float bpm = k ? 140.0f : 75.0f;
+            params_init();
+            param_set(P_DRUM_ON, 1); param_set(P_DRUM_STYLE, gi); param_set(P_DRUM_FILL_EVERY, 0);
+            params_smooth_snap();
+            drums_init(&d, SR);
+            long long frames = (long long)llround(DRUM_GROOVES[gi].bars * 4 * 60.0 / bpm * SR);
+            for (long long p = 0; p < frames; p += 256) {
+                int m = frames - p < 256 ? (int)(frames - p) : 256;
+                memset(l, 0, sizeof l); memset(r, 0, sizeof r);
+                drums_process(&d, l, r, m, bpm);
+            }
+            if (d.hits != DRUM_GROOVES[gi].n) { all = 0; bad = gi; }
+        }
+    }
+    printf("  %d grooves: cada ciclo toca todos os golpes, a 75 e a 140 BPM %s\n", DRUM_GROOVE_COUNT, all ? "ok" : "ERRO");
+    if (!all) printf("  (falhou: %s)\n", DRUM_GROOVES[bad].name);
+    CHECK(all, "groove perdeu ou repetiu golpes");
+
+    /* onde cai o primeiro bumbo: no tempo 1 (com o jeito do baterista, a menos de 40 ms) */
+    params_init();
+    param_set(P_DRUM_ON, 1); param_set(P_DRUM_STYLE, 0); param_set(P_DRUM_FILL_EVERY, 0); param_set(P_DRUM_VOL, 0);
+    params_smooth_snap();
+    drums_init(&d, SR);
+    int first = -1;
+    for (int p = 0; p < SR && first < 0; p += 256) {
+        memset(l, 0, sizeof l); memset(r, 0, sizeof r);
+        drums_process(&d, l, r, 256, 120);
+        for (int i = 0; i < 256; i++) if (fabsf(l[i]) > 0.01f) { first = p + i; break; }
+    }
+    float lead_ms = (first - 0.12 * 60.0 / 120 * SR) * 1000.0f / SR;
+    ok = first >= 0 && fabsf(lead_ms) < 40;
+    printf("  primeiro golpe %.1f ms do tempo 1 %s\n", lead_ms, ok ? "ok" : "ERRO");
+    CHECK(ok, "primeiro golpe fora do tempo");
+
+    /* viradas a cada 4 compassos: 8 compassos = 2 viradas e 2 pratos depois */
+    params_init();
+    param_set(P_DRUM_ON, 1); param_set(P_DRUM_STYLE, 8); param_set(P_DRUM_FILL_EVERY, 1);
+    params_smooth_snap();
+    drums_init(&d, SR);
+    int fills = 0, prev = 0;
+    long long frames = (long long)(8 * 4 * 60.0 / 120 * SR);
+    for (long long p = 0; p < frames; p += 256) {
+        memset(l, 0, sizeof l); memset(r, 0, sizeof r);
+        drums_process(&d, l, r, 256, 120);
+        int f = atomic_load(&d.st_fill);
+        if (f && !prev) fills++;
+        prev = f;
+    }
+    ok = fills == 2;
+    printf("  viradas a cada 4 compassos: %d em 8 compassos %s\n", fills, ok ? "ok" : "ERRO");
+    CHECK(ok, "viradas fora do lugar");
+
+    /* looper junto: fecha no compasso; a bateria não é gravada no loop */
+    static Engine e;
+    engine_init(&e, SR);
+    params_init();
+    param_set(P_DRUM_ON, 1); param_set(P_DRUM_STYLE, 0); param_set(P_DRUM_LOOP_SYNC, 1); param_set(P_BPM, 120);
+    param_set(P_INPUT_MODE, 0);
+    params_smooth_snap();
+    static float in[256], out[512];
+    const int bar = (int)lrint(4 * 60.0 / 120 * SR);
+    int results[2] = {0, 0};
+    float press[2] = {2.3f, 2.1f};
+    for (int c = 0; c < 2; c++) {
+        looper_command(&e.looper, LCMD_CLEAR);
+        engine_process(&e, in, 1, out, 256);
+        looper_command(&e.looper, LCMD_REC);
+        int t = 0;
+        int pressed = 0;
+        while (t < bar * 5) {
+            if (!pressed && t >= (int)(press[c] * bar)) { looper_command(&e.looper, LCMD_REC); pressed = 1; }
+            engine_process(&e, in, 1, out, 256);
+            t += 256;
+        }
+        results[c] = e.looper.len;
+    }
+    double peak = 0;
+    for (int i = 0; i < e.looper.len; i++) peak = fmax(peak, fabs(e.looper.l[i]));
+    engine_free(&e);
+    ok = results[0] == 3 * bar && results[1] == 2 * bar && peak < 1e-6;
+    printf("  looper: fechado em 2,3 compassos -> %.2f; em 2,1 -> %.2f compassos; bateria fora do loop (pico %.6f) %s\n",
+           (double)results[0] / bar, (double)results[1] / bar, peak, ok ? "ok" : "ERRO");
+    CHECK(ok, "looper não fechou no compasso (ou gravou a bateria)");
+}
+
 int main(void)
 {
     params_init();
@@ -2464,6 +2565,7 @@ int main(void)
     test_presets();
     test_undo();
     test_test_tone();
+    test_drums();
     render_demo();
     printf(failures ? "\n%d falha(s)\n" : "\nTodos os testes passaram.\n", failures);
     return failures ? 1 : 0;
