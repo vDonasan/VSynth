@@ -1150,6 +1150,144 @@ static void test_cab_ir(void)
     remove(path);
 }
 
+/* roda só os pedais da guitarra (sem amp nem efeitos) num GtrFx próprio */
+static void gfx_only(GtrFx *gx, const float *in, float *out, int len, float hint)
+{
+    static float l[64], r[64];
+    for (int p = 0; p < len; p += 64) {
+        int m = len - p < 64 ? len - p : 64;
+        gx->pitch_hint = hint;
+        gtrfx_process(gx, in + p, l, r, m, 120);
+        memcpy(out + p, l, sizeof(float) * m);
+    }
+}
+
+static void gfx_base_params(void)
+{
+    params_init();
+    param_set(P_GTR_AUTO, 0); param_set(P_GTR_GAIN, 1);
+    param_set(P_GFX_DYN_ON, 0); param_set(P_GFX_AMP_ON, 0); param_set(P_GFX_MOD_ON, 0);
+    param_set(P_GFX_DLY_ON, 0); param_set(P_GFX_REV_ON, 0); param_set(P_GFX_OD_ON, 0);
+}
+
+static double band_energy(const float *x, int a, int b, double f)
+{
+    double re = 0, im = 0;
+    for (int i = a; i < b; i++) { re += x[i] * cos(2 * M_PI * f * i / SR); im -= x[i] * sin(2 * M_PI * f * i / SR); }
+    return (re * re + im * im) / ((double)(b - a) * (b - a));
+}
+
+static double rms_of(const float *x, int a, int b)
+{
+    double e = 0;
+    for (int i = a; i < b; i++) e += (double)x[i] * x[i];
+    return sqrt(e / (b - a));
+}
+
+static void test_wah(void)
+{
+    printf("Teste 5j: wah\n");
+    static GtrFx gx;
+    int len = SR;
+    float *x = calloc(len, sizeof(float)), *o = calloc(len, sizeof(float));
+    unsigned seed = 1;
+    for (int i = 0; i < len; i++) { seed = seed * 1664525u + 1013904223u; x[i] = 0.2f * ((seed >> 9) / 4194304.0f - 1.0f); }
+    double heel_lo, heel_hi, toe_lo, toe_hi;
+    gfx_base_params();
+    param_set(P_GFX_WAH_ON, 1); param_set(P_GFX_WAH_MODE, 2); param_set(P_GFX_WAH_POS, 0);
+    params_smooth_snap(); gtrfx_init(&gx, SR); gfx_only(&gx, x, o, len, 0);
+    heel_lo = band_energy(o, SR / 4, len, 400); heel_hi = band_energy(o, SR / 4, len, 2400);
+    gtrfx_free(&gx);
+    param_set(P_GFX_WAH_POS, 1);
+    params_smooth_snap(); gtrfx_init(&gx, SR); gfx_only(&gx, x, o, len, 0);
+    toe_lo = band_energy(o, SR / 4, len, 400); toe_hi = band_energy(o, SR / 4, len, 2400);
+    gtrfx_free(&gx);
+    double heel = 10 * log10(heel_lo / heel_hi), toe = 10 * log10(toe_hi / toe_lo);
+    int ok = heel > 10 && toe > 10;
+    printf("  pedal no calcanhar: 400 Hz %.0f dB acima de 2,4 kHz; na ponta: 2,4 kHz %.0f dB acima de 400 Hz %s\n", heel, toe, ok ? "ok" : "ERRO");
+    CHECK(ok, "wah não varre do grave ao agudo");
+
+    /* Auto: abre na palhetada e fecha quando a nota morre; volume parecido com desligado */
+    memset(x, 0, len * sizeof(float));
+    rg_seed = 5;
+    rg_string(x, len, SR / 10, 52, 0.18f, 1.0f, SR, 0.25f);
+    float pk = 0;
+    for (int i = 0; i < len; i++) pk = fmaxf(pk, fabsf(x[i]));
+    for (int i = 0; i < len; i++) x[i] *= 0.35f / pk;
+    gfx_base_params();
+    param_set(P_GFX_WAH_ON, 1); param_set(P_GFX_WAH_MODE, 0);
+    params_smooth_snap(); gtrfx_init(&gx, SR);
+    float pos_attack = 0, pos_end = 0;
+    static float l[64], r[64];
+    for (int p = 0; p + 64 <= len; p += 64) {
+        gtrfx_process(&gx, x + p, l, r, 64, 120);
+        memcpy(o + p, l, sizeof l);
+        if (p > SR / 10 && p < SR / 10 + SR / 20) pos_attack = fmaxf(pos_attack, gtrfx_wah_pos(&gx));
+        if (p >= len - 128) pos_end = gtrfx_wah_pos(&gx);
+    }
+    gtrfx_free(&gx);
+    double lv = 20 * log10(rms_of(o, SR / 10, len) / rms_of(x, SR / 10, len));
+    ok = pos_attack > 0.5f && pos_end < pos_attack * 0.6f && fabs(lv) < 6;
+    printf("  auto: abre até %.0f%% na palhetada, fecha para %.0f%% no fim; volume %+.1f dB %s\n", pos_attack * 100, pos_end * 100, lv, ok ? "ok" : "ERRO");
+    CHECK(ok, "wah automático não segue a palhetada (ou volume errado)");
+    free(x); free(o);
+}
+
+static void test_octave(void)
+{
+    printf("Teste 5k: oitava e whammy\n");
+    static GtrFx gx;
+    int len = SR;
+    float *x = calloc(len, sizeof(float)), *o = calloc(len, sizeof(float));
+    struct { const char *name; int mode; float s2, s1, u1, dry; int wi; float wp; double f_in, f_out; float hint; } C[] = {
+        {"-1 oitava (220 -> 110 Hz)", 0, 0, 1, 0, 0, 0, 0, 220, 110, 220},
+        {"-2 oitavas (220 -> 55 Hz)", 0, 1, 0, 0, 0, 0, 0, 220, 55, 220},
+        {"+1 oitava (220 -> 440 Hz)", 0, 0, 0, 1, 0, 0, 0, 220, 440, 220},
+        {"-1 oitava sem saber a nota", 0, 0, 1, 0, 0, 0, 0, 220, 110, 0},
+        {"whammy +5ª no fim (220 -> 329,6 Hz)", 1, 0, 0, 0, 0, 2, 1, 220, 329.63, 220},
+    };
+    int all = 1;
+    for (int c = 0; c < 5; c++) {
+        for (int i = 0; i < len; i++) x[i] = 0.3f * sinf(2 * M_PI * C[c].f_in * i / SR);
+        gfx_base_params();
+        param_set(P_GFX_OCT_ON, 1); param_set(P_GFX_OCT_MODE, C[c].mode);
+        param_set(P_GFX_OCT_SUB2, C[c].s2); param_set(P_GFX_OCT_SUB1, C[c].s1); param_set(P_GFX_OCT_UP1, C[c].u1); param_set(P_GFX_OCT_DRY, C[c].dry);
+        param_set(P_GFX_WHAM_INT, C[c].wi); param_set(P_GFX_WHAM_POS, C[c].wp);
+        params_smooth_snap(); gtrfx_init(&gx, SR); gfx_only(&gx, x, o, len, C[c].hint); gtrfx_free(&gx);
+        double want = band_energy(o, SR / 4, len, C[c].f_out), orig = band_energy(o, SR / 4, len, C[c].f_in);
+        double tot = rms_of(o, SR / 4, len), share = sqrt(2 * want) / fmax(tot, 1e-9);
+        double lv = 20 * log10(tot / 0.212);
+        int ok = 10 * log10(want / fmax(orig, 1e-12)) > 15 && share > 0.8 && fabs(lv) < 6;
+        printf("  %s: nota nova %.0f%% do som, original %.0f dB abaixo, volume %+.1f dB %s\n", C[c].name, share * 100,
+               10 * log10(want / fmax(orig, 1e-12)), lv, ok ? "ok" : "ERRO");
+        all &= ok;
+    }
+    CHECK(all, "oitava/whammy não levou a nota para onde devia");
+
+    /* acorde (sol + si): cada nota ganha a sua oitava abaixo */
+    for (int i = 0; i < len; i++) x[i] = 0.2f * sinf(2 * M_PI * 196.0 * i / SR) + 0.2f * sinf(2 * M_PI * 246.94 * i / SR);
+    gfx_base_params();
+    param_set(P_GFX_OCT_ON, 1); param_set(P_GFX_OCT_MODE, 0); param_set(P_GFX_OCT_SUB1, 1); param_set(P_GFX_OCT_DRY, 0);
+    param_set(P_GFX_OCT_SUB2, 0); param_set(P_GFX_OCT_UP1, 0);
+    params_smooth_snap(); gtrfx_init(&gx, SR); gfx_only(&gx, x, o, len, 0); gtrfx_free(&gx);
+    double a = band_energy(o, SR / 4, len, 98.0), b = band_energy(o, SR / 4, len, 123.47), c0 = band_energy(o, SR / 4, len, 196.0);
+    int ok = 10 * log10(a / c0) > 10 && 10 * log10(b / c0) > 10;
+    printf("  acorde sol+si: 98 e 123 Hz aparecem (%.0f e %.0f dB acima da nota original) %s\n", 10 * log10(a / c0), 10 * log10(b / c0), ok ? "ok" : "ERRO");
+    CHECK(ok, "oitava abaixo não funcionou com duas notas");
+
+    /* whammy com o pedal no começo: igual ao som original */
+    for (int i = 0; i < len; i++) x[i] = 0.3f * sinf(2 * M_PI * 220.0 * i / SR);
+    gfx_base_params();
+    param_set(P_GFX_OCT_ON, 1); param_set(P_GFX_OCT_MODE, 1); param_set(P_GFX_WHAM_POS, 0);
+    params_smooth_snap(); gtrfx_init(&gx, SR); gfx_only(&gx, x, o, len, 220); gtrfx_free(&gx);
+    double d = 0;
+    for (int i = 0; i < len; i++) d = fmax(d, fabs(o[i] - x[i]));
+    ok = d < 1e-4;
+    printf("  whammy com o pedal em 0: som original (diferença %.6f) %s\n", d, ok ? "ok" : "ERRO");
+    CHECK(ok, "whammy em 0 mudou o som");
+    free(x); free(o);
+}
+
 static void test_auto_level(void)
 {
     printf("Teste 5g: nível automático da guitarra\n");
@@ -2311,6 +2449,8 @@ int main(void)
     test_auto_level();
     test_overdrive();
     test_cab_ir();
+    test_wah();
+    test_octave();
     test_diag_tiny_blocks();
     test_lfo_unison();
     test_filter_types();

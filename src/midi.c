@@ -25,6 +25,7 @@ static void map_defaults(void)
     for (int i = 0; i < 128; i++) atomic_store(&g_cc_map[i], -1);
     atomic_store(&g_cc_map[1], P_MODWHEEL);   /* roda de modulação */
     atomic_store(&g_cc_map[7], P_MASTER);     /* volume */
+    atomic_store(&g_cc_map[11], P_GFX_WAH_POS); /* pedal de expressão -> wah */
     atomic_store(&g_cc_map[71], P_RESONANCE); /* padrão "ressonância" */
     atomic_store(&g_cc_map[74], P_CUTOFF);    /* padrão "brilho/corte" */
     g_map_ready = 1;

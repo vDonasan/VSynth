@@ -106,7 +106,7 @@ folder (`%APPDATA%\VirtualSynth\presets` on Windows,
   reorder
 - **Guitar + synth:** hear the guitar together with the synth (or alone),
   with its own pedalboard, separate from the synth's: noise gate and
-  compressor, an overdrive/boost pedal, an amp (Clean, Crunch, Lead, Fuzz) with bass/mid/treble and a
+  compressor, octave/whammy, wah, an overdrive/boost pedal, an amp (Clean, Crunch, Lead, Fuzz) with bass/mid/treble and a
   cabinet simulation, chorus/phaser/tremolo, delay and reverb
 - **Arpeggiator:** 5 modes, 1/4 to 1/32, up to 4 octaves, hold
 - **Harmonizer:** adds a third, fifth, octave or a chord, following the key and
@@ -382,9 +382,22 @@ the same interface for both, or ASIO, is still the lowest-latency setup.
 - **Guitarra** (Guitar): choose what you hear: **Só synth** (synth only:
   the guitar just plays the notes), **Synth + guitarra** (both together) or
   **Só guitarra** (guitar only). The guitar's sound goes through its own
-  pedals, in this order, while the synth uses the Effects tab:
+  pedals, in this order, while the synth uses the Effects tab. They are on
+  two pages (switch at the top right): **Antes do amp** (before the amp) and
+  **Amp e efeitos** (amp and effects); the number on each page shows how
+  many of its pedals are on.
   - **Dinâmica** (Dynamics): noise gate (cuts hiss between notes; off at the
     minimum) and compressor (**Sustain**).
+  - **Oitava** (Octave): **Oitavas** mixes one or two octaves below, one
+    above and the original string (works with chords too; on single notes
+    it uses the detected pitch for a cleaner sound). **Whammy** shifts the
+    pitch by an interval (+2 octaves to -2 octaves) as the **Pedal** knob
+    moves; map an expression pedal to it with MIDI learn.
+  - **Wah:** a resonant band-pass sweeping 350 Hz to 2.4 kHz. **Auto**
+    opens with your picking (envelope filter, with **Sensibilidade**),
+    **Ritmo** (rhythm) sways at a set speed, **Pedal** follows the knob or a
+    MIDI expression pedal on CC 11 (mapped by default). A bar shows where the
+    filter is.
   - **Drive:** **Overdrive** (smooth mid-focused distortion, the classic
     solo pedal) or **Boost** (clean, up to +20 dB, to push the amp into
     distortion), with **Drive**, **Tom** (tone) and **Nível** (level). At
@@ -530,7 +543,7 @@ src/
   cab_irs.c     bundled guitar cabinet impulse responses (from Guitarix)
   userdir.c     user data folder shared by the app and the plugins
   undo.c        undo/redo snapshots of the sound parameters
-  gtrfx.c       the guitar's own pedals: gate, compressor, overdrive/boost, amp (2x
+  gtrfx.c       the guitar's own pedals: gate, compressor, octave/whammy, wah, overdrive/boost, amp (2x
                 oversampled) with tone stack and cabinet, modulation,
                 delay, reverb
   arp.c         arpeggiator

@@ -2,7 +2,7 @@
  * Efeitos só da guitarra: o som da própria guitarra, que sai junto com o
  * synth (ou sozinho), passa por uma pedaleira fixa:
  *
- *   gate de ruído + compressor -> drive/boost -> amp (pré, distorção, graves/médios/
+ *   gate de ruído + compressor -> oitava/whammy -> wah -> drive/boost -> amp (pré, distorção, graves/médios/
  *   agudos, caixa) -> modulação (chorus, phaser, tremolo) -> delay -> reverb
  *
  * Mono até o amp, estéreo depois. Lê os parâmetros P_GFX_* e o ganho de
@@ -39,6 +39,15 @@ typedef struct {
     _Atomic int user_ver;
     int         user_seen;
     long long   user_stamp; /* data+tamanho do sua-ir.wav já lido */
+    /* wah */
+    float wah_v1, wah_v2, wah_env, wah_pos, wah_phase;
+    /* oitava / whammy: linha de atraso lida em outras velocidades */
+    float *ps_buf;
+    int    ps_w;
+    struct { double d; int grain; } ps[8]; /* 4 vozes x 2 cabeças */
+    float  ps_lp[4];
+    float  pitch_hint; /* Hz da nota da guitarra (do detector), 0 = nenhuma */
+    Biquad oct_lp;
     /* drive / boost (antes do amp) */
     Biquad od_hp, od_tone, od_up[2], od_down[2];
     float  od_tone_set, od_type_set, od_drive_set, od_makeup;
@@ -64,12 +73,15 @@ void gtrfx_process(GtrFx *g, const float *in, float *l, float *r, int n, float b
 float gtrfx_auto_gain(const GtrFx *g);
 
 #define GTRFX_IR_MAX 4096 /* amostras na taxa do áudio */
+#define GTRFX_PS_LEN 8192 /* linha de atraso da oitava (potência de 2) */
 
 /* Lê uma IR .wav (PCM 16/24/32 bits ou float; usa o 1º canal), passa para
    a taxa do áudio, iguala o volume e entrega ao áudio. Chamar fora da
    thread de áudio. Devolve o número de amostras usadas ou < 0 (erro). */
 int  gtrfx_load_user_ir(GtrFx *g, const char *path);
 int  gtrfx_user_ir_len(GtrFx *g);
+/* posição atual do wah (0..1), para a tela */
+float gtrfx_wah_pos(GtrFx *g);
 /* relê o sua-ir.wav da pasta de dados se ele mudou (outro plugin ou o app
    trocou a IR). Chamar de vez em quando, fora do áudio. 1 = recarregou */
 int  gtrfx_user_ir_check(GtrFx *g);

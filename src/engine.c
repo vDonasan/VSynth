@@ -712,6 +712,7 @@ static void engine_process_inner(Engine *e, const float *in, int in_channels, fl
         fx_process(&e->fx, e->l, e->r, n, bpm);
         if (gtr && gtr_gain > 0.0f && done < 4096) {
             int m = done + n <= 4096 ? n : 4096 - done;
+            e->gfx.pitch_hint = atomic_load_explicit(&e->guitar.st_hz, memory_order_relaxed);
             gtrfx_process(&e->gfx, e->gtr_in + done, e->gl, e->gr, m, bpm);
             for (int i = 0; i < m; i++) {
                 e->l[i] += e->gl[i] * gtr_gain;

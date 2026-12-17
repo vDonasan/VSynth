@@ -2,6 +2,7 @@
 
 #include <math.h>
 #include <stdatomic.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <sys/stat.h>
 #include <stdio.h>
@@ -106,6 +107,9 @@ int gtrfx_init(GtrFx *g, float sr)
     g->od_tone_set = g->od_type_set = g->od_drive_set = -1;
     bq_set(&g->inter_hp, BQ_HP, 140.0f, 0.7f, 0, 2.0f * sr);
     bq_set(&g->inter_lp, BQ_LP, 6500.0f, 0.7f, 0, 2.0f * sr);
+    g->ps_buf = calloc(GTRFX_PS_LEN, sizeof(float));
+    if (!g->ps_buf) return -1;
+    bq_set(&g->oct_lp, BQ_LP, 5000.0f, 0.7f, 0, sr);
     g->ir = calloc(GTRFX_IR_MAX, sizeof(float));
     g->ir_hist = calloc(2 * GTRFX_IR_MAX, sizeof(float));
     g->user_ir = calloc(GTRFX_IR_MAX, sizeof(float));
@@ -119,8 +123,8 @@ int gtrfx_init(GtrFx *g, float sr)
 void gtrfx_free(GtrFx *g)
 {
     fx_free(&g->fx);
-    free(g->ir); free(g->ir_hist); free(g->user_ir);
-    g->ir = g->ir_hist = g->user_ir = NULL;
+    free(g->ir); free(g->ir_hist); free(g->user_ir); free(g->ps_buf);
+    g->ir = g->ir_hist = g->user_ir = g->ps_buf = NULL;
 }
 
 void gtrfx_reset(GtrFx *g)
@@ -137,6 +141,11 @@ void gtrfx_reset(GtrFx *g)
     g->dc_x = g->dc_y = 0;
     g->trem_phase = 0;
     if (g->ir_hist) memset(g->ir_hist, 0, 2 * GTRFX_IR_MAX * sizeof(float));
+    if (g->ps_buf) memset(g->ps_buf, 0, GTRFX_PS_LEN * sizeof(float));
+    memset(g->ps, 0, sizeof g->ps);
+    memset(g->ps_lp, 0, sizeof g->ps_lp);
+    g->wah_v1 = g->wah_v2 = g->wah_env = 0;
+    bq_clear(&g->oct_lp);
 }
 
 /* refaz os filtros do amp quando o tipo, o equalizador ou a caixa mudam */
@@ -468,6 +477,172 @@ static void amp(GtrFx *g, float *x, int n)
     }
 }
 
+#define LVL_TARGET 0.35f
+
+/* ------------------------------------------------------------------ */
+/* Wah                                                                 */
+/* ------------------------------------------------------------------ */
+/* Filtro passa-banda ressonante (variável de estado) que varre de 350 Hz
+   a 2,45 kHz, como um wah de pedal. A posição vem da força da palhetada
+   (Auto), de uma onda (Ritmo) ou do knob/pedal de expressão (Pedal). */
+static void wah(GtrFx *g, float *x, int n)
+{
+    const int mode = param_geti(P_GFX_WAH_MODE);
+    const float reso = param_s(P_GFX_WAH_RESO), k = 1.0f / (1.6f + 8.0f * reso);
+    const float sens = param_s(P_GFX_WAH_SENS), rate = param_s(P_GFX_WAH_RATE), pedal = param_s(P_GFX_WAH_POS);
+    const float att = 1.0f - expf(-1.0f / (0.002f * g->sr)), rel = 1.0f - expf(-1.0f / (0.15f * g->sr));
+    const float sm = 1.0f - expf(-1.0f / (0.008f * g->sr));
+    const float gain = 2.2f + 1.6f * reso; /* o pico do wah fica um pouco acima do som limpo */
+    for (int i = 0; i < n; i++) {
+        float target;
+        if (mode == 0) {
+            float a = fabsf(x[i]);
+            g->wah_env += (a - g->wah_env) * (a > g->wah_env ? att : rel);
+            target = powf(g->wah_env / LVL_TARGET, 0.6f) * (0.15f + 1.5f * sens);
+        } else if (mode == 1) {
+            g->wah_phase += rate / g->sr;
+            if (g->wah_phase >= 1.0f) g->wah_phase -= 1.0f;
+            target = 0.5f - 0.5f * cosf(2.0f * PI_F * g->wah_phase);
+        } else target = pedal;
+        target = target < 0 ? 0 : (target > 1 ? 1 : target);
+        g->wah_pos += (target - g->wah_pos) * sm;
+        float f = 350.0f * powf(7.0f, g->wah_pos);
+        float gg = tanf(PI_F * f / g->sr);
+        float a1 = 1.0f / (1.0f + gg * (gg + k)), a2 = gg * a1;
+        float v3 = x[i] - g->wah_v2;
+        float v1 = a1 * g->wah_v1 + a2 * v3;
+        float v2 = g->wah_v2 + gg * v1;
+        g->wah_v1 = 2.0f * v1 - g->wah_v1;
+        g->wah_v2 = 2.0f * v2 - g->wah_v2;
+        x[i] = gain * (2.0f * k * v1) + 0.4f * v2; /* banda (pico = 1) e um pouco de grave */
+    }
+}
+float gtrfx_wah_pos(GtrFx *g) { return g->wah_pos; }
+
+/* ------------------------------------------------------------------ */
+/* Oitava / whammy                                                     */
+/* ------------------------------------------------------------------ */
+/* Mudança de altura por grãos: o som entra numa linha de atraso e é lido
+   por duas "cabeças" numa velocidade diferente (2x = oitava acima, 0,5x =
+   oitava abaixo). Cada cabeça percorre um grão e volta; as duas andam meio
+   grão defasadas e se cruzam com janelas seno², então o som não tem
+   cortes. Funciona com acordes (não precisa saber as notas). Quando o
+   detector conhece a nota, o grão vira um múltiplo do período dela: as
+   voltas caem na mesma fase da onda e o som quase não "trepida". */
+static inline float ps_read(const GtrFx *g, int w, double delay)
+{
+    double p = (double)w - delay;
+    int i = (int)floor(p);
+    float fr = (float)(p - i);
+    float a = g->ps_buf[i & (GTRFX_PS_LEN - 1)], b = g->ps_buf[(i + 1) & (GTRFX_PS_LEN - 1)];
+    return a + (b - a) * fr;
+}
+
+static int ps_grain(const GtrFx *g, float ratio, bool *synced)
+{
+    float base = (ratio < 1.0f ? 0.032f : 0.022f) * g->sr; /* abaixo: grãos maiores */
+    float hz = g->pitch_hint;
+    *synced = false;
+    if (hz > 60.0f && hz < 1500.0f) {
+        /* número par de períodos: as duas cabeças (meio grão defasadas)
+           ficam na mesma fase da onda e não se cancelam */
+        float per = g->sr / hz;
+        base = ceilf(base / (2.0f * per)) * 2.0f * per;
+        *synced = true;
+    }
+    int w = (int)lrintf(base);
+    int cap = GTRFX_PS_LEN / 2 - 512;
+    return w < 64 ? 64 : (w > cap ? cap : w);
+}
+
+/* Sem saber a nota (acordes, ruído): ao recomeçar um grão, procura o
+   deslocamento (até 6 ms) em que o trecho lido mais se parece com o da
+   outra cabeça, para as duas somarem em vez de se cancelarem. */
+static double ps_align(const GtrFx *g, int w, double d_new, double d_other, int dir)
+{
+    const int S = (int)(0.006f * g->sr), L = (int)(0.004f * g->sr), step = 2;
+    int best = 0;
+    float bestc = -1e30f;
+    for (int j = 0; j <= S; j += step) {
+        double dn = d_new + dir * j;
+        if (dn < 0) break;
+        int a = w - (int)(dn + 2.0), b = w - (int)(d_other + 2.0);
+        float c = 0, e = 1e-9f;
+        for (int k = 0; k < L; k += 2) {
+            float va = g->ps_buf[(a - k) & (GTRFX_PS_LEN - 1)], vb = g->ps_buf[(b - k) & (GTRFX_PS_LEN - 1)];
+            c += va * vb;
+            e += va * va;
+        }
+        c /= sqrtf(e);
+        if (c > bestc) { bestc = c; best = j; }
+    }
+    return d_new + dir * best;
+}
+
+/* uma voz: cabeças 0 e 1 (estado em ps[v*2], ps[v*2+1]) */
+static float ps_voice(GtrFx *g, int v, int w, float ratio)
+{
+    float out = 0, wsum = 0;
+    for (int h = 0; h < 2; h++) {
+        double *d = &g->ps[v * 2 + h].d;
+        int *gr = &g->ps[v * 2 + h].grain;
+        const double other = g->ps[v * 2 + (h ^ 1)].d;
+        bool sync;
+        if (*gr <= 0) { *gr = ps_grain(g, ratio, &sync); *d = h ? *gr * 0.5 : 0; }
+        *d += 1.0 - ratio;
+        if (*d >= *gr) { /* abaixando: o atraso cresceu até o fim do grão */
+            int ng = ps_grain(g, ratio, &sync);
+            *d -= *gr;
+            if (*d >= ng) *d = 0;
+            *gr = ng;
+            if (!sync) *d = ps_align(g, w, *d, other, +1);
+        } else if (*d < 0) { /* subindo: o atraso chegou a zero */
+            int ng = ps_grain(g, ratio, &sync);
+            *d += ng;
+            *gr = ng;
+            if (!sync) *d = ps_align(g, w, *d, other, -1);
+        }
+        float s = sinf(PI_F * (float)(*d / *gr));
+        float wt = s * s;
+        out += wt * ps_read(g, w, *d + 2.0);
+        wsum += wt;
+    }
+    return wsum > 0.05f ? out / wsum : out / 0.05f;
+}
+
+static const float WHAM_SEMIS[7] = {24, 12, 7, 5, -2, -12, -24};
+
+static void octave(GtrFx *g, float *x, int n)
+{
+    if (!g->ps_buf) return;
+    const int mode = param_geti(P_GFX_OCT_MODE);
+    const float s2 = param_s(P_GFX_OCT_SUB2), s1 = param_s(P_GFX_OCT_SUB1), u1 = param_s(P_GFX_OCT_UP1), dry = param_s(P_GFX_OCT_DRY);
+    int wi = param_geti(P_GFX_WHAM_INT);
+    if (wi < 0 || wi > 6) wi = 1;
+    const float semis = WHAM_SEMIS[wi] * param_s(P_GFX_WHAM_POS);
+    const float wr = powf(2.0f, semis / 12.0f);
+    const float wet = fminf(1.0f, fabsf(semis) / 0.5f); /* pedal no começo: só o som original */
+    const float lp = 1.0f - expf(-2.0f * PI_F * 1800.0f / g->sr);
+    for (int i = 0; i < n; i++) {
+        int w = g->ps_w;
+        g->ps_buf[w & (GTRFX_PS_LEN - 1)] = x[i];
+        float y;
+        if (mode == 0) {
+            y = dry * x[i];
+            if (s1 > 0.001f) { g->ps_lp[0] += (ps_voice(g, 0, w, 0.5f) - g->ps_lp[0]) * lp; y += s1 * 1.3f * g->ps_lp[0]; }
+            else g->ps[0].grain = g->ps[1].grain = 0;
+            if (s2 > 0.001f) { g->ps_lp[1] += (ps_voice(g, 1, w, 0.25f) - g->ps_lp[1]) * lp; y += s2 * 1.4f * g->ps_lp[1]; }
+            else g->ps[2].grain = g->ps[3].grain = 0;
+            if (u1 > 0.001f) y += u1 * 0.8f * bq(&g->oct_lp, ps_voice(g, 2, w, 2.0f));
+        } else {
+            float sh = wet > 0 ? ps_voice(g, 3, w, wr) : 0;
+            y = (1.0f - wet) * x[i] + wet * sh;
+        }
+        x[i] = y;
+        g->ps_w = w + 1;
+    }
+}
+
 /* Drive / boost, antes do amp.
    Overdrive (no espírito do pedal verde clássico): os graves mais fundos
    saem antes de distorcer (passa-alta em 220 Hz), então a distorção fica
@@ -552,7 +727,6 @@ static void tremolo(GtrFx *g, float *l, float *r, int n, float rate, float depth
      interface pode estar 20 dB abaixo do esperado);
    - o ganho muda suave (~0,3 s), então a dinâmica de uma frase continua.
    Com ele ligado, o botão Ganho não vale (fica apagado na tela). */
-#define LVL_TARGET 0.35f
 static void auto_level(GtrFx *g, const float *in, float *x, int n)
 {
     const float rel  = expf(-1.0f / (0.2f * g->sr));
@@ -597,6 +771,9 @@ void gtrfx_process(GtrFx *g, const float *in, float *l, float *r, int n, float b
         atomic_store_explicit(&g->lvl_view, gain, memory_order_relaxed);
     }
     if (param_geti(P_GFX_DYN_ON)) dynamics(g, x, n);
+    if (param_geti(P_GFX_OCT_ON)) octave(g, x, n);
+    if (param_geti(P_GFX_WAH_ON)) wah(g, x, n);
+    else g->wah_pos = 0;
     if (param_geti(P_GFX_OD_ON)) overdrive(g, x, n);
     if (param_geti(P_GFX_AMP_ON)) amp(g, x, n);
     else g->amp_type = -1, g->cab_on = 0; /* ao religar, refaz os filtros */
