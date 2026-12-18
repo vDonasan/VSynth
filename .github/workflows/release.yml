@@ -23,6 +23,14 @@ on:
 permissions:
   contents: write # necessário para criar a Release
 
+# Vários pushes seguidos na main: só o último compila (os anteriores são
+# cancelados). As máquinas macOS do GitHub são poucas; com fila, o trabalho
+# do macOS de uma Release podia ser cancelado sem começar, e a Release
+# ficava sem os arquivos (aconteceu no 2.3.0). Releases nunca se cancelam.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'release' && github.ref_name || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'release' }}
+
 env:
   DEBIAN_FRONTEND: noninteractive
 
