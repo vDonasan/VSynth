@@ -1276,6 +1276,55 @@ static void test_octave(void)
     printf("  acorde sol+si: 98 e 123 Hz aparecem (%.0f e %.0f dB acima da nota original) %s\n", 10 * log10(a / c0), 10 * log10(b / c0), ok ? "ok" : "ERRO");
     CHECK(ok, "oitava abaixo não funcionou com duas notas");
 
+    /* corda tocada (com harmônicos, decaindo): atraso da voz nova e
+       "trepidação" (quanto o volume oscila, em janelas de 50 ms) */
+    {
+        struct { const char *name; float f1, f2, hint; int sub; float max_ms, max_wob; } P[] = {
+            {"-1 oitava, nota conhecida (A3)", 220, 0, 220, 1, 10, 3},
+            {"-1 oitava, nota grave (E2)", 82.4f, 0, 82.4f, 1, 10, 3},
+            {"-1 oitava, acorde (sol+si)", 196, 246.9f, 0, 1, 15, 3},
+        };
+        int okp = 1;
+        for (int c = 0; c < 3; c++) {
+            memset(x, 0, len * sizeof(float));
+            for (int k = 0; k < 2; k++) {
+                float f = k ? P[c].f2 : P[c].f1;
+                if (f <= 0) continue;
+                for (int i = SR / 10; i < len; i++) {
+                    float t = (i - SR / 10) / (float)SR, e = expf(-t * 1.5f) * fminf(1, (i - SR / 10) / 48.0f), v = 0;
+                    for (int hh = 1; hh <= 8; hh++) v += sinf(2 * M_PI * f * hh * t) / (hh * 1.3f);
+                    x[i] += 0.4f * e * v;
+                }
+            }
+            gfx_base_params();
+            param_set(P_GFX_OCT_ON, 1); param_set(P_GFX_OCT_MODE, 0); param_set(P_GFX_OCT_SUB1, 1); param_set(P_GFX_OCT_DRY, 0);
+            param_set(P_GFX_OCT_SUB2, 0); param_set(P_GFX_OCT_UP1, 0);
+            params_smooth_snap(); gtrfx_init(&gx, SR); gfx_only(&gx, x, o, len, P[c].hint); gtrfx_free(&gx);
+            float px = 0, py = 0;
+            for (int i = 0; i < len; i++) { px = fmaxf(px, fabsf(x[i])); py = fmaxf(py, fabsf(o[i])); }
+            int ix = 0, iy = 0;
+            while (ix < len && fabsf(x[ix]) < 0.2f * px) ix++;
+            while (iy < len && fabsf(o[iy]) < 0.2f * py) iy++;
+            double ms = (iy - ix) * 1000.0 / SR;
+            const int W = 2400, a = SR / 5, nw = (len - a) / W;
+            double env[64], wob = 0;
+            int cnt = 0;
+            for (int k = 0; k < nw; k++) env[k] = rms_of(o, a + k * W, a + (k + 1) * W);
+            for (int k = 3; k < nw - 3; k++) {
+                double m = 0;
+                for (int j = -3; j <= 3; j++) m += env[k + j];
+                m /= 7;
+                wob += fabs(env[k] - m) / m;
+                cnt++;
+            }
+            wob = 100 * wob / cnt;
+            int okc = ms < P[c].max_ms && wob < P[c].max_wob;
+            printf("  %s: voz nova %.1f ms depois, trepidação %.1f%% %s\n", P[c].name, ms, wob, okc ? "ok" : "ERRO");
+            okp &= okc;
+        }
+        CHECK(okp, "oitava atrasada ou trepidando");
+    }
+
     /* whammy com o pedal no começo: igual ao som original */
     for (int i = 0; i < len; i++) x[i] = 0.3f * sinf(2 * M_PI * 220.0 * i / SR);
     gfx_base_params();

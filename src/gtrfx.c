@@ -538,16 +538,27 @@ static inline float ps_read(const GtrFx *g, int w, double delay)
     return a + (b - a) * fr;
 }
 
+#ifndef OCT_GRAIN_DOWN
+#define OCT_GRAIN_DOWN 0.032f
+#define OCT_GRAIN_UP   0.022f
+#define OCT_GRAIN_SYNC 0.006f
+#endif
+#ifndef OCT_ALIGN_S
+#define OCT_ALIGN_S 0.006f /* procura até 6 ms */
+#define OCT_ALIGN_L 0.012f /* comparando 12 ms */
+#endif
 static int ps_grain(const GtrFx *g, float ratio, bool *synced)
 {
-    float base = (ratio < 1.0f ? 0.032f : 0.022f) * g->sr; /* abaixo: grãos maiores */
+    float base = (ratio < 1.0f ? OCT_GRAIN_DOWN : OCT_GRAIN_UP) * g->sr; /* abaixo: grãos maiores */
     float hz = g->pitch_hint;
     *synced = false;
     if (hz > 60.0f && hz < 1500.0f) {
-        /* número par de períodos: as duas cabeças (meio grão defasadas)
-           ficam na mesma fase da onda e não se cancelam */
+        /* Nota conhecida: o grão é o menor número par de períodos que passe
+           de OCT_GRAIN_SYNC (as duas cabeças, meio grão defasadas, ficam na
+           mesma fase da onda). Como a onda se repete, um grão curto não
+           trepida, e o atraso da voz nova (em média meio grão) cai muito. */
         float per = g->sr / hz;
-        base = ceilf(base / (2.0f * per)) * 2.0f * per;
+        base = ceilf(OCT_GRAIN_SYNC * g->sr / (2.0f * per)) * 2.0f * per;
         *synced = true;
     }
     int w = (int)lrintf(base);
@@ -560,7 +571,7 @@ static int ps_grain(const GtrFx *g, float ratio, bool *synced)
    outra cabeça, para as duas somarem em vez de se cancelarem. */
 static double ps_align(const GtrFx *g, int w, double d_new, double d_other, int dir)
 {
-    const int S = (int)(0.006f * g->sr), L = (int)(0.004f * g->sr), step = 2;
+    const int S = (int)(OCT_ALIGN_S * g->sr), L = (int)(OCT_ALIGN_L * g->sr), step = 2;
     int best = 0;
     float bestc = -1e30f;
     for (int j = 0; j <= S; j += step) {

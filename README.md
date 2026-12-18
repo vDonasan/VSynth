@@ -395,8 +395,9 @@ the same interface for both, or ASIO, is still the lowest-latency setup.
   - **Dinâmica** (Dynamics): noise gate (cuts hiss between notes; off at the
     minimum) and compressor (**Sustain**).
   - **Oitava** (Octave): **Oitavas** mixes one or two octaves below, one
-    above and the original string (works with chords too; on single notes
-    it uses the detected pitch for a cleaner sound). **Whammy** shifts the
+    above and the original string (works with chords too). On single notes
+    it uses the detected pitch: grains of just two periods, so the new voice
+    comes in about 5 ms after the note, without wobble. **Whammy** shifts the
     pitch by an interval (+2 octaves to -2 octaves) as the **Pedal** knob
     moves; map an expression pedal to it with MIDI learn.
   - **Wah:** a resonant band-pass sweeping 350 Hz to 2.4 kHz. **Auto**
