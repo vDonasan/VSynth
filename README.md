@@ -128,10 +128,11 @@ folder (`%APPDATA%\VirtualSynth\presets` on Windows,
   nova, samba, baião, ijexá, afrobeat and more) on a recorded acoustic kit,
   at the program's BPM, with fills, locked to the looper
 - **Looper:** record, loop, overdub and undo (up to 60 s), with metronome
-- **Presets:** 48 factory presets in 8 categories (Lead, Pad, Bass, Keys,
+- **Presets:** 53 factory presets in 8 categories (Lead, Pad, Bass, Keys,
   Pluck, Arpeggio, Guitar, Pedals) plus your own, with a browser and search.
   Pedals presets are guitar sounds (clean, blues, crunch, solo lead, modern
-  heavy, fuzz, surf, ambient); Guitar presets layer the guitar and the synth
+  heavy, fuzz, surf, ambient, funk wah, pedal wah, octave bass, 12-string,
+  whammy lead); Guitar presets layer the guitar and the synth
 - **More:** WAV recording, tuner, oscilloscope, MIDI learn, sustain pedal,
   tap tempo, full screen (F1), undo/redo of knob and preset changes
   (Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y; Cmd on macOS; a whole knob drag or

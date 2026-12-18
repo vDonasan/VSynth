@@ -782,6 +782,28 @@ static const struct { const char *name; int cat; const char *desc, *data; } FACT
      "gfx_amp_ganho=0.25;gfx_amp_agudos=-1;gfx_mod_ligada=1;gfx_mod_tipo=0;gfx_mod_vel=0.3;gfx_mod_prof=0.35;"
      "gfx_mod_mix=0.5;gfx_delay_ligado=1;gfx_delay_sync=1;gfx_delay_repeticoes=0.6;gfx_delay_mix=0.4;"
      "gfx_reverb_ligado=1;gfx_reverb_sala=1;gfx_reverb_mix=0.5"},
+    {"Funk com wah", 8, "Wah automático que abre com a palhetada, limpo e comprimido: funk dos anos 70",
+     "gtr_mistura=1;gfx_dinamica_ligada=1;gfx_gate=-55;gfx_sustain=0.45;gfx_amp_ligado=1;gfx_amp_tipo=0;gfx_amp_ganho=0.3;gfx_amp_volume=10;"
+     "gfx_amp_agudos=1;gfx_caixa_tipo=2;gfx_wah_ligado=1;gfx_wah_modo=0;gfx_wah_sens=0.6;gfx_wah_reso=0.6;"
+     "gfx_reverb_ligado=1;gfx_reverb_sala=0.3;gfx_reverb_mix=0.1"},
+    {"Wah no pedal", 8, "Crunch com wah no pedal de expressão (MIDI CC 11) ou no knob Pedal",
+     "gtr_mistura=1;gfx_dinamica_ligada=1;gfx_gate=-55;gfx_sustain=0.2;gfx_amp_ligado=1;gfx_amp_tipo=1;gfx_amp_ganho=0.55;"
+     "gfx_amp_medios=1;gfx_caixa_tipo=5;gfx_wah_ligado=1;gfx_wah_modo=2;gfx_wah_pedal=0.5;gfx_wah_reso=0.7;"
+     "gfx_reverb_ligado=1;gfx_reverb_sala=0.4;gfx_reverb_mix=0.12"},
+    {"Baixo de oitava", 8, "Uma oitava abaixo forte e um pouco de duas abaixo: a guitarra faz o baixo",
+     "gtr_mistura=1;gfx_dinamica_ligada=1;gfx_gate=-55;gfx_sustain=0.4;gfx_amp_ligado=1;gfx_amp_tipo=0;gfx_amp_ganho=0.25;gfx_amp_volume=-3;"
+     "gfx_amp_graves=2;gfx_amp_agudos=-3;gfx_caixa_tipo=4;gfx_oitava_ligada=1;gfx_oitava_modo=0;gfx_oitava_menos1=1;"
+     "gfx_oitava_menos2=0.35;gfx_oitava_mais1=0;gfx_oitava_original=0.25"},
+    {"12 cordas", 8, "Oitava acima junto com a corda, chorus leve e reverb: violão de 12 cordas",
+     "gtr_mistura=1;gfx_dinamica_ligada=1;gfx_gate=-60;gfx_sustain=0.5;gfx_amp_ligado=1;gfx_amp_tipo=0;gfx_amp_ganho=0.2;gfx_amp_volume=5;"
+     "gfx_amp_agudos=2;gfx_caixa_tipo=2;gfx_oitava_ligada=1;gfx_oitava_modo=0;gfx_oitava_menos1=0;gfx_oitava_menos2=0;"
+     "gfx_oitava_mais1=0.55;gfx_oitava_original=1;gfx_mod_ligada=1;gfx_mod_tipo=0;gfx_mod_vel=0.4;gfx_mod_prof=0.3;"
+     "gfx_mod_mix=0.3;gfx_reverb_ligado=1;gfx_reverb_sala=0.6;gfx_reverb_mix=0.22"},
+    {"Solo com whammy", 8, "Lead com whammy de uma oitava: mova o knob Pedal (ou um pedal MIDI pelo MIDI learn)",
+     "gtr_mistura=1;gfx_dinamica_ligada=1;gfx_gate=-50;gfx_sustain=0.3;gfx_amp_ligado=1;gfx_amp_tipo=2;gfx_amp_ganho=0.65;"
+     "gfx_amp_medios=2;gfx_caixa_tipo=5;gfx_oitava_ligada=1;gfx_oitava_modo=1;gfx_whammy_intervalo=1;gfx_whammy_pedal=0;"
+     "gfx_delay_ligado=1;gfx_delay_sync=1;gfx_delay_repeticoes=0.3;gfx_delay_mix=0.2;"
+     "gfx_reverb_ligado=1;gfx_reverb_sala=0.5;gfx_reverb_mix=0.15"},
 };
 
 int         factory_preset_count(void) { return (int)(sizeof FACTORY / sizeof FACTORY[0]); }

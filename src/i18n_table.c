@@ -971,5 +971,15 @@ const I18nPair I18N_EN[] = {
     {"Nada gravado no looper ainda", "Nothing recorded in the looper yet"},
     {"Loop salvo: %s (%.1f s)", "Loop saved: %s (%.1f s)"},
     {"Salva o loop como .wav na pasta gravacoes (loop-data-hora.wav), para usar depois ou levar para a DAW. A bateria não vai junto.", "Saves the loop as a .wav in the gravacoes folder (loop-date-time.wav), to use later or take to a DAW. The drums are not included."},
+    {"Funk com wah", "Funk wah"},
+    {"Wah automático que abre com a palhetada, limpo e comprimido: funk dos anos 70", "Auto wah that opens with your picking, clean and compressed: 70s funk"},
+    {"Wah no pedal", "Pedal wah"},
+    {"Crunch com wah no pedal de expressão (MIDI CC 11) ou no knob Pedal", "Crunch with the wah on an expression pedal (MIDI CC 11) or the Pedal knob"},
+    {"Baixo de oitava", "Octave bass"},
+    {"Uma oitava abaixo forte e um pouco de duas abaixo: a guitarra faz o baixo", "A strong octave below and a little of two below: the guitar plays the bass"},
+    {"12 cordas", "12-string"},
+    {"Oitava acima junto com a corda, chorus leve e reverb: violão de 12 cordas", "Octave up with the string, light chorus and reverb: a 12-string guitar"},
+    {"Solo com whammy", "Whammy lead"},
+    {"Lead com whammy de uma oitava: mova o knob Pedal (ou um pedal MIDI pelo MIDI learn)", "Lead with a one-octave whammy: move the Pedal knob (or a MIDI pedal through MIDI learn)"},
 };
 const int I18N_EN_COUNT = (int)(sizeof I18N_EN / sizeof I18N_EN[0]);
