@@ -2,6 +2,6 @@
 #ifndef VERSION_H
 #define VERSION_H
 
-#define VSYNTH_VERSION "2.3.0"
+#define VSYNTH_VERSION "2.4.0"
 
 #endif
