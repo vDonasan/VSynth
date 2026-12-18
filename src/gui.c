@@ -29,6 +29,7 @@
 #include "undo.h"
 #include "userdir.h"
 #include "filedlg.h"
+#include "tunings.h"
 #include "version.h"
 #ifndef GUI_PLUGIN
 #include "update.h"
@@ -39,7 +40,7 @@
 #define REC_DIR    "gravacoes"
 #define MAX_USER_PRESETS 64
 
-enum { DD_PRESET = 1, DD_OUT, DD_IN, DD_MIDI, DD_MOUT, DD_CH, DD_MOD = 20, DD_LFO_SHAPE = 60, DD_LFO_SYNC, DD_FILTER, DD_CAB, DD_WHAM, DD_DRUM, DD_DRUM_FILL };
+enum { DD_PRESET = 1, DD_OUT, DD_IN, DD_MIDI, DD_MOUT, DD_CH, DD_MOD = 20, DD_LFO_SHAPE = 60, DD_LFO_SYNC, DD_FILTER, DD_CAB, DD_WHAM, DD_DRUM, DD_DRUM_FILL, DD_TUNING };
 enum { TB_SAVE = 1, TB_SEARCH };
 
 #ifdef GUI_PLUGIN
@@ -120,6 +121,13 @@ typedef struct Gui {
     int    tuner_note;
     float  tuner_cents, tuner_hz;
     double tuner_time;
+    /* afinação escolhida: corda mais perto e quanto falta para ela */
+    int    tuner_string;
+    float  tuner_scents;                         /* cents até a corda */
+    float  str_ok_time[TUNING_MAX_STRINGS];       /* tempo seguido afinada */
+    bool   str_ok[TUNING_MAX_STRINGS];
+    int    str_tuning;                            /* afinação das marcas acima */
+    bool   tuner_open;                            /* afinador em tela cheia */
     double taps[4];
     int    ntaps;
     int    last_mode, mout_last_src, mout_seen;
@@ -569,7 +577,7 @@ static const struct { int key, semi; } KEYMAP[] = {
 static void handle_keyboard(Gui *g)
 {
     Engine *e = g->e;
-    if (ui_typing() || g->save_open || g->audio_open || g->browser_open) return; /* digitando ou numa janela: as teclas não tocam */
+    if (ui_typing() || g->save_open || g->audio_open || g->browser_open || g->tuner_open) return; /* digitando ou numa janela: as teclas não tocam */
     if (IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL) || IsKeyDown(KEY_LEFT_SUPER))
         return; /* atalho (Ctrl+Z...): não toca nota */
     int base = 12 * (param_geti(P_KEYS_OCTAVE) + 1);
@@ -934,35 +942,86 @@ static void draw_top_bar(Gui *g)
 /* ------------------------------------------------------------------ */
 /* Painel de entrada                                                   */
 /* ------------------------------------------------------------------ */
-static void draw_tuner(Gui *g, Rectangle r)
+static const char *NOTE_NAMES[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+
+static const Tuning *cur_tuning(void)
+{
+    int t = param_geti(P_TUNING);
+    return &TUNINGS[t < 0 || t >= TUNING_COUNT ? 0 : t];
+}
+
+/* Lê a nota da guitarra e atualiza o afinador (uma vez por quadro). Com uma
+   afinação escolhida, acha a corda mais perto e marca como afinada a corda
+   que ficar a menos de 3 cents por meio segundo. */
+static void tuner_update(Gui *g)
 {
     Engine *e = g->e;
     float hz = atomic_load(&e->guitar.st_hz);
     double now = GetTime();
+    const Tuning *tu = cur_tuning();
+    if (param_geti(P_TUNING) != g->str_tuning) { /* trocou de afinação: começa de novo */
+        g->str_tuning = param_geti(P_TUNING);
+        memset(g->str_ok, 0, sizeof g->str_ok);
+        memset(g->str_ok_time, 0, sizeof g->str_ok_time);
+    }
     if (hz > 0) {
         float midi = hz_to_midi(hz);
         int n = (int)lroundf(midi);
         if (n != g->tuner_note) g->tuner_cents = (midi - n) * 100.0f;
         g->tuner_note  = n;
         g->tuner_cents += ((midi - n) * 100.0f - g->tuner_cents) * 0.3f;
+        int sidx = tuning_nearest_string(tu, midi);
+        float sc = sidx >= 0 ? (midi - tu->notes[sidx]) * 100.0f : 0;
+        if (sidx != g->tuner_string) g->tuner_scents = sc;
+        g->tuner_string = sidx;
+        g->tuner_scents += (sc - g->tuner_scents) * 0.3f;
+        if (sidx >= 0) {
+            if (fabsf(g->tuner_scents) < 3.0f) {
+                g->str_ok_time[sidx] += (float)fmin(0.1, now - g->tuner_time);
+                if (g->str_ok_time[sidx] > 0.5f) g->str_ok[sidx] = true;
+            } else {
+                g->str_ok_time[sidx] = 0;
+                if (fabsf(g->tuner_scents) > 10.0f) g->str_ok[sidx] = false;
+            }
+        }
         g->tuner_hz    = hz;
         g->tuner_time  = now;
     }
+}
+
+/* cents mostrados: até a corda (afinação escolhida) ou até a nota mais perto */
+static float tuner_shown_cents(const Gui *g)
+{
+    return g->tuner_string >= 0 && cur_tuning()->n > 0 ? g->tuner_scents : g->tuner_cents;
+}
+
+static void draw_tuner(Gui *g, Rectangle r)
+{
+    if (!g->tuner_open) tuner_update(g); /* aberto, o grande é que atualiza */
+    double now = GetTime();
+    const Tuning *tu = cur_tuning();
     bool fresh = g->tuner_time > 0 && now - g->tuner_time < 0.6;
-    bool tuned = fresh && fabsf(g->tuner_cents) < 5;
+    float cents = tuner_shown_cents(g);
+    bool far = tu->n > 0 && fabsf(cents) > 100; /* longe de qualquer corda */
+    bool tuned = fresh && fabsf(cents) < 5;
     ui_panel(r, 12, C_WELL, C_BORDER);
     ui_caption("AFINADOR", r.x + 12, r.y + 12, C_TEXT2);
+    /* tela cheia */
+    Rectangle fb = {r.x + r.width - 30, r.y + 6, 24, 24};
+    if (ui_button_icon(fb, "expand", "Afinador grande, com as cordas e afinações (Drop D, DADGAD...)")) g->tuner_open = true;
     if (fresh) {
-        const char *chip = tuned ? "afinado" : (g->tuner_cents < 0 ? "baixo" : "alto");
+        char chip[48];
+        if (tuned) snprintf(chip, sizeof chip, "%s", tr("afinado"));
+        else if (far) snprintf(chip, sizeof chip, "%s", tr("longe"));
+        else snprintf(chip, sizeof chip, "%s", tr(cents < 0 ? "baixo" : "alto"));
         float cw = ui_text_width(chip, 11, UI_SEMIBOLD) + 16;
-        Rectangle c = {r.x + r.width - cw - 10, r.y + 9, cw, 20};
+        Rectangle c = {fb.x - cw - 6, r.y + 9, cw, 20};
         ui_rect(c, 6, tuned ? (Color){18, 41, 31, 255} : (Color){42, 34, 19, 255});
         ui_text_center(chip, c, 11, UI_SEMIBOLD, tuned ? C_GREEN : C_AMBER);
     }
     char nm[8] = "--", oct[12] = "";
     if (fresh) {
-        static const char *names[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-        snprintf(nm, sizeof nm, "%s", names[((g->tuner_note % 12) + 12) % 12]);
+        snprintf(nm, sizeof nm, "%s", NOTE_NAMES[((g->tuner_note % 12) + 12) % 12]);
         snprintf(oct, sizeof oct, "%d", g->tuner_note / 12 - 1);
     }
     Color nc = !fresh ? C_TEXT2 : (tuned ? C_GREEN : C_TEXT);
@@ -970,8 +1029,11 @@ static void draw_tuner(Gui *g, Rectangle r)
     float nw = ui_text_width(nm, 30, UI_BOLD);
     ui_text(oct, r.x + 14 + nw, r.y + 40, 15, UI_SEMIBOLD, nc);
     if (fresh) {
-        char t[48];
-        snprintf(t, sizeof t, tr("%.1f Hz · %+.0f cents"), g->tuner_hz, g->tuner_cents);
+        char t[64];
+        if (tu->n > 0 && g->tuner_string >= 0) {
+            int sn = tu->notes[g->tuner_string];
+            snprintf(t, sizeof t, tr("corda %d (%s) · %+.0f cents"), tu->n - g->tuner_string, NOTE_NAMES[sn % 12], cents);
+        } else snprintf(t, sizeof t, tr("%.1f Hz · %+.0f cents"), g->tuner_hz, cents);
         ui_text(t, r.x + 72, r.y + 41, 12.5f, UI_REGULAR, C_TEXT2);
     }
     /* régua de cents com ponteiro */
@@ -981,13 +1043,134 @@ static void draw_tuner(Gui *g, Rectangle r)
         float h = i == 10 ? 10 : (i % 5 == 0 ? 8 : 5);
         DrawRectangleRec((Rectangle){x - 1, bar.y + 12 - h, 2, h}, (i >= 9 && i <= 11) ? C_GREEN : (Color){58, 65, 77, 255});
     }
-    if (fresh) {
-        float c = clampf(g->tuner_cents, -50, 50);
+    if (fresh && !far) { /* longe de qualquer corda: sem ponteiro */
+        float c = clampf(cents, -50, 50);
         float x = bar.x + bar.width * (0.5f + c / 100.0f);
         Color pc = tuned ? C_GREEN : C_AMBER;
         DrawRectangleRec((Rectangle){x - 6, bar.y - 4, 12, 22}, Fade(pc, 0.15f));
         ui_rect((Rectangle){x - 2, bar.y - 4, 4, 22}, 2, pc);
     }
+    if (ui_clicked((Rectangle){r.x, r.y + 30, r.width, r.height - 30})) g->tuner_open = true;
+}
+
+static Rectangle tuner_rect(void) { return (Rectangle){UI_W / 2 - 470, 90, 940, 610}; }
+
+/* Afinador em tela cheia: nota grande, ponteiro largo, as cordas da
+   afinação escolhida (cada uma fica verde quando afinada) e o lá de
+   referência. */
+static void draw_tuner_big(Gui *g)
+{
+    tuner_update(g);
+    Rectangle r = tuner_rect();
+    DrawRectangle(0, 0, UI_W, UI_H, (Color){0, 0, 0, 150});
+    ui_shadow(r, 18);
+    ui_panel(r, 18, C_PANEL, C_BORDER2);
+    ui_caption("AFINADOR", r.x + 22, r.y + 20, C_TEXT);
+    if (ui_button_icon((Rectangle){r.x + r.width - 44, r.y + 12, 32, 32}, "x", "Fechar (Esc)")) g->tuner_open = false;
+    const Tuning *tu = cur_tuning();
+    double now = GetTime();
+    bool fresh = g->tuner_time > 0 && now - g->tuner_time < 0.8;
+    float cents = tuner_shown_cents(g);
+    bool tuned = fresh && fabsf(cents) < 3;
+    bool far = tu->n > 0 && fabsf(cents) > 100;
+
+    /* afinação e lá de referência */
+    float x = r.x + 22, y = r.y + 56;
+    ui_text("Afinação", x, y + 8, 12.5f, UI_SEMIBOLD, C_TEXT2);
+    int tsel = param_geti(P_TUNING);
+    Rectangle td = {x + 80, y, 340, 34};
+    ui_tooltip(td, param_help(P_TUNING));
+    Rectangle refr = {r.x + r.width - 22 - 300, y, 300, 34};
+    ui_text("Lá (A4)", refr.x, y + 8, 12.5f, UI_SEMIBOLD, C_TEXT2);
+    Rectangle rm = {refr.x + 66, y, 34, 34}, rv = {refr.x + 104, y, 100, 34}, rp_ = {refr.x + 208, y, 34, 34}, rr = {refr.x + 248, y, 52, 34};
+    if (ui_button_icon(rm, "minus", "Abaixar 1 Hz")) param_set(P_TUNE_REF, param_get(P_TUNE_REF) - 1);
+    if (ui_button_icon(rp_, "plus", "Subir 1 Hz")) param_set(P_TUNE_REF, param_get(P_TUNE_REF) + 1);
+    ui_panel(rv, 9, C_WELL, C_BORDER);
+    char t[96];
+    snprintf(t, sizeof t, "%.0f Hz", param_get(P_TUNE_REF));
+    ui_text_center(t, rv, 15, UI_BOLD, fabsf(param_get(P_TUNE_REF) - 440) < 0.5f ? C_TEXT : C_AMBER);
+    ui_tooltip(rv, param_help(P_TUNE_REF));
+    if (ui_hover(rv)) param_set(P_TUNE_REF, param_get(P_TUNE_REF) + GetMouseWheelMove());
+    if (ui_button(rr, "440", UI_BTN_NORMAL)) param_set(P_TUNE_REF, 440);
+    ui_tooltip(rr, "Volta ao padrão (440 Hz)");
+
+    /* nota grande */
+    Rectangle nb = {r.x + 22, r.y + 110, r.width - 44, 200};
+    ui_panel(nb, 16, C_WELL, tuned ? C_GREEN : C_BORDER);
+    Color nc = !fresh ? C_TEXT2 : (tuned ? C_GREEN : (far ? C_TEXT2 : C_TEXT));
+    char nm[8] = "--", oct[16] = "";
+    if (fresh) {
+        snprintf(nm, sizeof nm, "%s", NOTE_NAMES[((g->tuner_note % 12) + 12) % 12]);
+        snprintf(oct, sizeof oct, "%d", g->tuner_note / 12 - 1);
+    }
+    float big = 110, w1 = ui_text_width(nm, big, UI_BOLD);
+    float cx = nb.x + nb.width / 2;
+    ui_text(nm, cx - w1 / 2, nb.y + 24, big, UI_BOLD, nc);
+    ui_text(oct, cx + w1 / 2 + 6, nb.y + 96, 30, UI_SEMIBOLD, nc);
+    if (fresh) {
+        if (tu->n > 0 && g->tuner_string >= 0) {
+            int sn = tu->notes[g->tuner_string];
+            snprintf(t, sizeof t, tr("corda %d: %s%d   ·   %.1f Hz   ·   %+.0f cents"), tu->n - g->tuner_string, NOTE_NAMES[sn % 12], sn / 12 - 1,
+                     g->tuner_hz, cents);
+        } else snprintf(t, sizeof t, tr("%.1f Hz   ·   %+.0f cents"), g->tuner_hz, cents);
+        ui_text_center(t, (Rectangle){nb.x, nb.y + 160, nb.width, 24}, 15, UI_REGULAR, C_TEXT2);
+        const char *verdict = tuned ? "afinada" : (far ? "longe das cordas: toque uma corda solta" :
+                                                   (cents < 0 ? "baixa: aperte a tarraxa" : "alta: afrouxe a tarraxa"));
+        ui_text(tr(verdict), nb.x + 22, nb.y + 18, 14, UI_SEMIBOLD, tuned ? C_GREEN : C_AMBER);
+    } else {
+        ui_text_center("Toque uma corda solta", (Rectangle){nb.x, nb.y + 160, nb.width, 24}, 15, UI_REGULAR, C_TEXT2);
+    }
+
+    /* ponteiro: -50 a +50 cents */
+    Rectangle bar = {r.x + 60, r.y + 340, r.width - 120, 60};
+    for (int i = 0; i <= 20; i++) {
+        float bx = bar.x + bar.width * i / 20.0f;
+        float h = i == 10 ? 30 : (i % 5 == 0 ? 22 : 12);
+        DrawRectangleRec((Rectangle){bx - 1.5f, bar.y + 34 - h, 3, h}, i == 10 ? C_GREEN : (Color){58, 65, 77, 255});
+    }
+    DrawRectangleRec((Rectangle){bar.x + bar.width * 0.47f, bar.y + 36, bar.width * 0.06f, 4}, C_GREEN);
+    ui_text("-50", bar.x - 10, bar.y + 44, 11, UI_REGULAR, C_TEXT2);
+    ui_text("0", bar.x + bar.width / 2 - 3, bar.y + 44, 11, UI_REGULAR, C_TEXT2);
+    ui_text("+50", bar.x + bar.width - 14, bar.y + 44, 11, UI_REGULAR, C_TEXT2);
+    if (fresh && !far) {
+        float c = clampf(cents, -50, 50);
+        float px = bar.x + bar.width * (0.5f + c / 100.0f);
+        Color pc = tuned ? C_GREEN : C_AMBER;
+        DrawRectangleRec((Rectangle){px - 14, bar.y - 6, 28, 46}, Fade(pc, 0.15f));
+        ui_rect((Rectangle){px - 3, bar.y - 6, 6, 46}, 3, pc);
+    }
+
+    /* cordas da afinação */
+    float sy = r.y + 430;
+    if (tu->n > 0) {
+        float sw = 96, gap = 14, total = tu->n * sw + (tu->n - 1) * gap, sx = r.x + (r.width - total) / 2;
+        for (int i = 0; i < tu->n; i++) {
+            Rectangle b = {sx + i * (sw + gap), sy, sw, 96};
+            bool cur = fresh && g->tuner_string == i && !far;
+            bool ok = g->str_ok[i];
+            ui_panel(b, 14, ok ? (Color){18, 41, 31, 255} : C_WELL, cur ? (tuned ? C_GREEN : C_AMBER) : (ok ? C_GREEN : C_BORDER));
+            int sn = tu->notes[i];
+            snprintf(t, sizeof t, "%s", NOTE_NAMES[sn % 12]);
+            ui_text_center(t, (Rectangle){b.x, b.y + 12, b.width, 40}, 32, UI_BOLD, ok ? C_GREEN : (cur ? C_TEXT : C_TEXT2));
+            snprintf(t, sizeof t, tr(ok ? "corda %d  ok" : "corda %d"), tu->n - i);
+            ui_text_center(t, (Rectangle){b.x, b.y + 62, b.width, 16}, 11.5f, UI_SEMIBOLD, ok ? C_GREEN : C_TEXT2);
+        }
+        int done = 0;
+        for (int i = 0; i < tu->n; i++) done += g->str_ok[i];
+        if (done == tu->n) snprintf(t, sizeof t, "%s", tr("Todas as cordas afinadas!"));
+        else snprintf(t, sizeof t, tr("%d de %d cordas afinadas. Toque uma corda solta de cada vez."), done, tu->n);
+        ui_text_center(t, (Rectangle){r.x, sy + 112, r.width, 20}, 13.5f, done == tu->n ? UI_SEMIBOLD : UI_REGULAR,
+                       done == tu->n ? C_GREEN : C_TEXT2);
+    } else {
+        ui_text_center("Cromático: mostra qualquer nota. Escolha uma afinação acima para ver as cordas.",
+                       (Rectangle){r.x, sy + 30, r.width, 20}, 13.5f, UI_REGULAR, C_TEXT2);
+    }
+    if (param_geti(P_INPUT_MODE) != 2)
+        ui_text_center("A entrada não é a Guitarra: escolha Guitarra no painel da esquerda para afinar.",
+                       (Rectangle){r.x, r.y + r.height - 34, r.width, 18}, 12, UI_SEMIBOLD, C_YELLOW);
+    /* a lista por último: abre por cima do resto */
+    if (ui_dropdown(td, TUNING_NAMES, &tsel, DD_TUNING)) param_set(P_TUNING, (float)tsel);
+    if (IsKeyPressed(KEY_ESCAPE) && !ui_blocked()) g->tuner_open = false;
 }
 
 /* começa a calibração (botão Calibrar ou assistente) */
@@ -3146,7 +3329,8 @@ static void gui_frame(Gui *g)
 #endif
 
     /* janelas por cima bloqueiam o resto */
-    if (g->audio_open) ui_set_modal(true, audio_rect());
+    if (g->tuner_open) ui_set_modal(true, tuner_rect());
+    else if (g->audio_open) ui_set_modal(true, audio_rect());
     else if (g->save_open) ui_set_modal(true, save_rect());
     else if (g->browser_open) ui_set_modal(true, browser_rect());
     else ui_set_modal(false, (Rectangle){0});
@@ -3175,6 +3359,7 @@ static void gui_frame(Gui *g)
     if (g->save_open) draw_save_popup(g);
     if (g->browser_open) draw_preset_browser(g);
     if (g->audio_open) draw_audio_dialog(g);
+    if (g->tuner_open) draw_tuner_big(g);
     ui_end_frame();
 }
 
@@ -3240,6 +3425,7 @@ int gui_run(Engine *e, const GuiOptions *opt)
     if (opt && opt->start_mode >= 0) param_set(P_INPUT_MODE, (float)opt->start_mode);
     if (opt && opt->start_tab) g->tab = opt->start_tab;
     if (opt && opt->open_audio) g->audio_open = true;
+    if (getenv("VSYNTH_AFINADOR")) g->tuner_open = true; /* capturas de tela */
     if (getenv("VSYNTH_PAGINA_GTR")) g->gtr_page = atoi(getenv("VSYNTH_PAGINA_GTR")) ? 1 : 0; /* capturas de tela */
     if (getenv("VSYNTH_ASSISTENTE")) { /* capturas de tela: abre o assistente numa etapa */
         g->audio_open = true;
@@ -3284,6 +3470,7 @@ Gui *gui_plugin_create(Engine *e, const char *preset_dir)
     for (int i = 0; i < 64; i++) g->key_note[i] = -1;
     snprintf(g->preset_name, sizeof g->preset_name, "Inicial");
     if (preset_dir && preset_dir[0]) snprintf(g_preset_dir, sizeof g_preset_dir, "%s", preset_dir);
+    if (getenv("VSYNTH_AFINADOR")) g->tuner_open = true; /* capturas de tela */
     g->ui = ui_state_create();
     UiState *old = ui_bind(g->ui);
     ui_init();

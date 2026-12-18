@@ -1,4 +1,5 @@
 #include "chord.h"
+#include "pitch.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -121,7 +122,7 @@ static float salience(const ChordDet *c, float f0)
     return s;
 }
 
-static float midi_hz(float m) { return 440.0f * exp2f((m - 69.0f) / 12.0f); }
+static float midi_hz(float m) { return midi_to_hz_ref(m); }
 
 /* f e g têm razão inteira (2..6) entre si? (oitava, oitava + quinta...) */
 static int harmonic_relation(float f, float g)
@@ -192,7 +193,7 @@ int chord_analyze(ChordDet *c, const float *x, int *notes, float *strength)
         for (int h = 1; h <= 4; h++) if (a[h] > PEAK_MIN * gmax) present++;
         if (present < 2) ok = 0;
         if (ok) {
-            notes[nf] = (int)lroundf(12.0f * log2f(bf / 440.0f) + 69.0f);
+            notes[nf] = (int)lroundf(hz_to_midi(bf));
             strength[nf] = best;
             found_hz[nf++] = bf;
         }

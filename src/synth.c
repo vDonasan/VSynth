@@ -1,4 +1,5 @@
 #include "synth.h"
+#include "pitch.h"
 #include "params.h"
 
 #include <math.h>
@@ -9,7 +10,7 @@
 #define TWO_PI_F 6.28318530717959f
 
 static float clampf(float x, float lo, float hi) { return x < lo ? lo : (x > hi ? hi : x); }
-static float midi_to_hz(float n) { return 440.0f * exp2f((n - 69.0f) / 12.0f); }
+static float midi_to_hz(float n) { return midi_to_hz_ref(n); } /* lá de referência ajustável */
 
 const char *waveform_name(Waveform w)
 {

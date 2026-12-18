@@ -1,5 +1,6 @@
 #include "params.h"
 #include "drum_groove_names.h"
+#include "tunings.h"
 
 #include <math.h>
 #include <stdatomic.h>
@@ -173,6 +174,8 @@ static const ParamDef DEFS[P_COUNT] = {
     [P_DRUM_LOOP_SYNC]  = {"bateria_looper", "Junto com o looper", 0, 1, 1, K_BOOL, "", NULL, F_NOPRESET},
     [P_GFX_ORDER_PRE]  = {"gfx_ordem_antes", "Ordem antes do amp", 0, 23, 0, K_INT, "", NULL, F_HIDDEN},
     [P_GFX_ORDER_POST] = {"gfx_ordem_depois", "Ordem dos efeitos", 0, 5, 0, K_INT, "", NULL, F_HIDDEN},
+    [P_TUNE_REF] = {"afinacao_la", "Lá de referência", 415, 466, 440, K_LIN, "Hz", NULL, F_NOPRESET | F_HIDDEN},
+    [P_TUNING]   = {"afinacao", "Afinação", 0, TUNING_N - 1, 1, K_CHOICE, "", TUNING_NAMES, F_NOPRESET | F_HIDDEN},
     [P_FILTER_TYPE] = {"filtro_tipo", "Tipo", 0, 3, 0, K_CHOICE, "", "Passa-baixa 12 dB;Passa-baixa 24 dB;Passa-alta;Passa-banda", 0},
     [P_GTR_AUTO]    = {"gtr_nivel_auto", "Nível automático", 0, 1, 1, K_BOOL, "", NULL, F_NOPRESET},
     [P_GTR_CHORDS]  = {"gtr_acordes", "Acordes", 0, 1, 0, K_BOOL, "", NULL, F_NOPRESET},
@@ -539,6 +542,8 @@ static const char *HELP[P_COUNT] = {
     [P_DRUM_LOOP_SYNC]  = "Ao começar a gravar no looper, a bateria volta ao compasso 1; ao fechar a gravação, o loop termina no fim de um compasso. Assim o loop fica no tempo da bateria.",
     [P_GFX_ORDER_PRE]  = "Ordem dos pedais antes do amp (Dinâmica, Oitava, Wah, Drive), mudada pelas setas embaixo de cada pedal.",
     [P_GFX_ORDER_POST] = "Ordem dos efeitos depois do amp (Modulação, Delay, Reverb), mudada pelas setas embaixo de cada pedal.",
+    [P_TUNE_REF] = "Frequência do lá (A4). 440 Hz é o padrão; mude para tocar junto com um piano ou gravação afinados em outra (442, 432...). Vale para o afinador, para as notas que a guitarra toca no synth e para o teclado.",
+    [P_TUNING]   = "Afinação da guitarra: o afinador mostra as cordas dela e diz quanto falta para cada uma.",
     [P_FILTER_TYPE]  = "Passa-baixa tira os agudos (24 dB corta mais e soa mais gordo); passa-alta tira os graves; passa-banda deixa só uma faixa em volta do corte.",
     [P_GTR_AUTO]     = "Acerta sozinho o volume da guitarra que entra nos pedais, pela força com que você toca: os amps distorcem e os efeitos aparecem mesmo com a interface baixa. Desligado, vale o botão Ganho.",
     [P_GTR_CHORDS]   = "Acordes (experimental): como Notas, e quando 2 ou 3 notas soam juntas o synth toca o acorde inteiro, uns 90 ms depois da palhetada. Bends não são seguidos no acorde; uma nota só volta ao normal.",

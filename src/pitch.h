@@ -102,6 +102,11 @@ void tracker_set_hop(NoteTracker *t, int hop);
 /* Escreve até `max` eventos em `out`; retorna quantos. */
 int  tracker_process(NoteTracker *t, float hz, float db, Event *out, int max);
 
+/* Lá de referência (440 Hz por padrão): vale para a detecção da guitarra,
+   o afinador e as notas do synth. */
+void  pitch_set_a4(float hz);
+float pitch_a4(void);
+float midi_to_hz_ref(float midi);
 float hz_to_midi(float hz);
 const char *note_name(int midi, char *buf, int buflen);
 

@@ -598,6 +598,7 @@ void engine_process(Engine *e, const float *in, int in_channels, float *out, int
 static void engine_process_inner(Engine *e, const float *in, int in_channels, float *out, int frames)
 {
     engine_disable_denormals(); /* vale para esta thread; é barato repetir */
+    pitch_set_a4(param_get(P_TUNE_REF)); /* lá de referência: detecção, afinador e synth */
     const int   mode   = param_geti(P_INPUT_MODE);
     const int   gtr    = mode == 2 && in != NULL;
     /* troca entre "notas" e "direto": solta o que estava soando */

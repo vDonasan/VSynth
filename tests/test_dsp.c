@@ -26,6 +26,7 @@
 #include "gtrfx.h"
 #include "userdir.h"
 #include "drums.h"
+#include "tunings.h"
 #include "recorder.h"
 #include "synth.h"
 
@@ -2313,7 +2314,7 @@ static void test_scoop(void)
     for (int pos = 0; pos + PITCH_HOP <= len; pos += PITCH_HOP) {
         int kk = (int)((pos / (float)SR - 0.3f) / 0.6f);
         if (kk != k) {
-            if (k >= 0 && cur == notes[k]) ok++;
+            if (k >= 0 && k < 8 && cur == notes[k]) ok++;
             k = kk; first_pos = -1; cur = -1;
         }
         guitar_process_hop(&g, x + pos);
@@ -2659,6 +2660,47 @@ static void test_drums(void)
     CHECK(ok, "looper não fechou no compasso (ou gravou a bateria)");
 }
 
+/* lá de referência e afinações: com A4 = 432 Hz a nota 69 do synth sai em
+   432 Hz e uma corda em 432 Hz é a nota 69; a corda mais perto da afinação */
+static void test_tuning_ref(void)
+{
+    printf("Teste 13: lá de referência e afinações\n");
+    static Engine e;
+    engine_init(&e, SR);
+    params_init();
+    param_set(P_TUNE_REF, 432); param_set(P_INPUT_MODE, 0);
+    param_set(P_OSC1_WAVE, 0); param_set(P_OSC_MIX, 0); param_set(P_DETUNE, 0);
+    param_set(P_DIST_ON, 0); param_set(P_CHO_ON, 0); param_set(P_PHA_ON, 0); param_set(P_DLY_ON, 0); param_set(P_REV_ON, 0);
+    params_smooth_snap();
+    static float out[2 * 256];
+    float *mono = calloc(SR + 256, sizeof(float));
+    engine_ui_event(&e, EV_NOTE_ON, 69, 100);
+    for (int p = 0; p < SR; p += 256) {
+        engine_process(&e, NULL, 0, out, 256);
+        for (int i = 0; i < 256; i++) mono[p + i] = out[2 * i];
+    }
+    engine_free(&e);
+    /* frequência pelos cruzamentos de zero (subindo) da segunda metade */
+    int first = -1, last = -1, n = 0;
+    for (int i = SR / 2; i < SR; i++)
+        if (mono[i - 1] < 0 && mono[i] >= 0) { if (first < 0) first = i; last = i; n++; }
+    double hz = n > 1 ? (n - 1) * (double)SR / (last - first) : 0;
+    free(mono);
+    float m = hz_to_midi(432.0f);
+    pitch_set_a4(440);
+    int ok = fabs(hz - 432) < 1.0 && fabsf(m - 69) < 0.01f;
+    printf("  A4 = 432 Hz: synth toca %.1f Hz; 432 Hz vira a nota %.2f %s\n", hz, m, ok ? "ok" : "ERRO");
+    CHECK(ok, "lá de referência não vale para o synth ou a detecção");
+    const Tuning *dd = &TUNINGS[3]; /* DADGAD */
+    ok = dd->n == 6 && tuning_nearest_string(dd, 38.2f) == 0 && tuning_nearest_string(dd, 56.6f) == 4 &&
+         tuning_nearest_string(&TUNINGS[0], 50) == -1 && TUNING_COUNT == TUNING_N;
+    int names = 1;
+    for (const char *c = TUNING_NAMES; *c; c++) names += *c == ';';
+    ok &= names == TUNING_COUNT;
+    printf("  %d afinações; DADGAD acha a corda mais perto; cromático não tem cordas %s\n", TUNING_COUNT, ok ? "ok" : "ERRO");
+    CHECK(ok, "tabela de afinações errada");
+}
+
 int main(void)
 {
     params_init();
@@ -2703,6 +2745,7 @@ int main(void)
     test_undo();
     test_test_tone();
     test_drums();
+    test_tuning_ref();
     render_demo();
     printf(failures ? "\n%d falha(s)\n" : "\nTodos os testes passaram.\n", failures);
     return failures ? 1 : 0;

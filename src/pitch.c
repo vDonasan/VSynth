@@ -6,7 +6,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-float hz_to_midi(float hz) { return 69.0f + 12.0f * log2f(hz / 440.0f); }
+/* lá de referência (P_TUNE_REF): o motor põe aqui a cada bloco */
+static float g_a4 = 440.0f;
+void  pitch_set_a4(float hz) { if (hz > 300.0f && hz < 600.0f) g_a4 = hz; }
+float pitch_a4(void) { return g_a4; }
+
+float hz_to_midi(float hz) { return 69.0f + 12.0f * log2f(hz / g_a4); }
+float midi_to_hz_ref(float m) { return g_a4 * exp2f((m - 69.0f) / 12.0f); }
 
 const char *note_name(int midi, char *buf, int buflen)
 {

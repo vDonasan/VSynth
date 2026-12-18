@@ -301,6 +301,8 @@ void ui_icon(const char *n, float x, float y, float s, Color c)
     else if (!strcmp(n, "arrow"))      { L(1.5f, 7, 12, 7); L(8.5f, 3.5f, 12, 7); L(12, 7, 8.5f, 10.5f); }
     else if (!strcmp(n, "save"))       { L(2.5f, 2.5f, 9.5f, 2.5f); L(9.5f, 2.5f, 11.5f, 4.5f); L(11.5f, 4.5f, 11.5f, 11.5f);
                                          L(11.5f, 11.5f, 2.5f, 11.5f); L(2.5f, 11.5f, 2.5f, 2.5f); L(4.5f, 2.5f, 4.5f, 5.5f); L(4.5f, 5.5f, 8.5f, 5.5f); L(8.5f, 5.5f, 8.5f, 2.5f); }
+    else if (!strcmp(n, "expand"))     { L(2, 5.5f, 2, 2); L(2, 2, 5.5f, 2); L(8.5f, 2, 12, 2); L(12, 2, 12, 5.5f);
+                                         L(12, 8.5f, 12, 12); L(12, 12, 8.5f, 12); L(5.5f, 12, 2, 12); L(2, 12, 2, 8.5f); }
     else if (!strcmp(n, "folder"))     { L(2, 3.5f, 5.5f, 3.5f); L(5.5f, 3.5f, 6.8f, 5); L(6.8f, 5, 12, 5); L(12, 5, 12, 11.5f);
                                          L(12, 11.5f, 2, 11.5f); L(2, 11.5f, 2, 3.5f); L(2, 7, 12, 7); }
     else if (!strcmp(n, "play"))       { DrawTriangle((Vector2){x + 4 * k, y + 2.5f * k}, (Vector2){x + 4 * k, y + 11.5f * k}, (Vector2){x + 11.5f * k, y + 7 * k}, c); }

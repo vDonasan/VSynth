@@ -133,7 +133,8 @@ folder (`%APPDATA%\VirtualSynth\presets` on Windows,
   Pedals presets are guitar sounds (clean, blues, crunch, solo lead, modern
   heavy, fuzz, surf, ambient, funk wah, pedal wah, octave bass, 12-string,
   whammy lead); Guitar presets layer the guitar and the synth
-- **More:** WAV recording, tuner, oscilloscope, MIDI learn, sustain pedal,
+- **More:** WAV recording, full-screen tuner with alternate tunings and
+  adjustable A4, oscilloscope, MIDI learn, sustain pedal,
   tap tempo, full screen (F1), undo/redo of knob and preset changes
   (Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y; Cmd on macOS; a whole knob drag or
   preset load is one step; in the macOS plugin, Cmd+Z undoes in the plugin
@@ -193,7 +194,17 @@ Guitar panel:
   and holds still when you mute the string (muting raises the pitch up to
   half a semitone).
 - **Ataque imediato** (Immediate attack, Notes mode): see below.
-- **Afinador** (Tuner): turns green when the string is in tune.
+- **Afinador** (Tuner): turns green when the string is in tune. It follows
+  the chosen tuning and shows the nearest string and how many cents it is
+  off. The square button (or a click on the tuner) opens it full screen:
+  a big note, a wide needle, the strings of the tuning (each turns green
+  once it holds within 3 cents) and two settings:
+  - **Afinação** (tuning): chromatic, standard, Drop D, DADGAD, half and
+    whole step down, Drop C#, Drop C, Open G, Open D, Open E, Open C,
+    7-string, 4- and 5-string bass.
+  - **Lá (A4)**: the reference pitch, 415 to 466 Hz (440 by default). It
+    also retunes the synth and the guitar's note detection, so you can play
+    along with a piano or a recording at 442 or 432 Hz.
 
 #### Notes mode
 
