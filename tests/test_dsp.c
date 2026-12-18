@@ -1338,6 +1338,52 @@ static void test_octave(void)
     free(x); free(o);
 }
 
+/* ordem dos pedais: todas as ordens vão e voltam do número guardado; a
+   ordem muda o som (wah antes ou depois do drive); a de sempre é a 0 */
+static void test_pedal_order(void)
+{
+    printf("Teste 5l: ordem dos pedais\n");
+    int ok = 1;
+    for (int n = 3; n <= 4; n++) {
+        int total = n == 3 ? 6 : 24, seen[24] = {0};
+        for (int c = 0; c < total; c++) {
+            int o[4];
+            gtrfx_order_decode(c, n, o);
+            int used = 0;
+            for (int i = 0; i < n; i++) used |= 1 << o[i];
+            ok &= used == (1 << n) - 1 && gtrfx_order_encode(o, n) == c;
+            seen[c] = 1;
+        }
+        int id[4];
+        gtrfx_order_decode(0, n, id);
+        for (int i = 0; i < n; i++) ok &= id[i] == i;
+        (void)seen;
+    }
+    printf("  as 24 + 6 ordens vão e voltam do número; a 0 é a de sempre %s\n", ok ? "ok" : "ERRO");
+    CHECK(ok, "código das ordens errado");
+
+    static GtrFx gx;
+    int len = SR / 2;
+    float *x = calloc(len, sizeof(float)), *a = calloc(len, sizeof(float)), *b = calloc(len, sizeof(float));
+    rg_seed = 9;
+    rg_string(x, len, 1000, 52, 0.18f, 1.0f, SR, 0.25f);
+    for (int k = 0; k < 2; k++) {
+        gfx_base_params();
+        param_set(P_GFX_WAH_ON, 1); param_set(P_GFX_WAH_MODE, 2); param_set(P_GFX_WAH_POS, 0.2f); param_set(P_GFX_WAH_RESO, 1);
+        param_set(P_GFX_OD_ON, 1); param_set(P_GFX_OD_DRIVE, 1);
+        int o[4] = {GFX_PRE_DYN, GFX_PRE_OCT, k ? GFX_PRE_DRIVE : GFX_PRE_WAH, k ? GFX_PRE_WAH : GFX_PRE_DRIVE};
+        param_set(P_GFX_ORDER_PRE, (float)gtrfx_order_encode(o, 4));
+        params_smooth_snap(); gtrfx_init(&gx, SR); gfx_only(&gx, x, k ? b : a, len, 0); gtrfx_free(&gx);
+    }
+    double d = 0, e = 0;
+    for (int i = 0; i < len; i++) { d += (double)(a[i] - b[i]) * (a[i] - b[i]); e += (double)a[i] * a[i]; }
+    double diff_db = 10 * log10(d / e);
+    ok = diff_db > -20;
+    printf("  wah antes x depois do drive: som diferente (diferença %.0f dB) %s\n", diff_db, ok ? "ok" : "ERRO");
+    CHECK(ok, "trocar a ordem não mudou o som");
+    free(x); free(a); free(b);
+}
+
 static void test_auto_level(void)
 {
     printf("Teste 5g: nível automático da guitarra\n");
@@ -2642,6 +2688,7 @@ int main(void)
     test_cab_ir();
     test_wah();
     test_octave();
+    test_pedal_order();
     test_diag_tiny_blocks();
     test_lfo_unison();
     test_filter_types();

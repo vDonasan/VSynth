@@ -781,25 +781,64 @@ void gtrfx_process(GtrFx *g, const float *in, float *l, float *r, int n, float b
         for (int i = 0; i < n; i++) x[i] = in[i] * gain;
         atomic_store_explicit(&g->lvl_view, gain, memory_order_relaxed);
     }
-    if (param_geti(P_GFX_DYN_ON)) dynamics(g, x, n);
-    if (param_geti(P_GFX_OCT_ON)) octave(g, x, n);
-    if (param_geti(P_GFX_WAH_ON)) wah(g, x, n);
-    else g->wah_pos = 0;
-    if (param_geti(P_GFX_OD_ON)) overdrive(g, x, n);
+    int pre[GFX_PRE_N], post[GFX_POST_N];
+    gtrfx_order_decode(param_geti(P_GFX_ORDER_PRE), GFX_PRE_N, pre);
+    gtrfx_order_decode(param_geti(P_GFX_ORDER_POST), GFX_POST_N, post);
+    if (!param_geti(P_GFX_WAH_ON)) g->wah_pos = 0;
+    for (int k = 0; k < GFX_PRE_N; k++) {
+        switch (pre[k]) {
+        case GFX_PRE_DYN: if (param_geti(P_GFX_DYN_ON)) dynamics(g, x, n); break;
+        case GFX_PRE_OCT: if (param_geti(P_GFX_OCT_ON)) octave(g, x, n); break;
+        case GFX_PRE_WAH: if (param_geti(P_GFX_WAH_ON)) wah(g, x, n); break;
+        default:          if (param_geti(P_GFX_OD_ON)) overdrive(g, x, n); break;
+        }
+    }
     if (param_geti(P_GFX_AMP_ON)) amp(g, x, n);
     else g->amp_type = -1, g->cab_on = 0; /* ao religar, refaz os filtros */
     memcpy(l, x, sizeof(float) * (size_t)n);
     memcpy(r, x, sizeof(float) * (size_t)n);
-    if (param_geti(P_GFX_MOD_ON)) {
-        float rate = param_s(P_GFX_MOD_RATE), depth = param_s(P_GFX_MOD_DEPTH), mix = param_s(P_GFX_MOD_MIX);
-        switch (param_geti(P_GFX_MOD_TYPE)) {
-        case 0: fx_chorus(&g->fx, l, r, n, rate, depth, mix); break;
-        case 1: fx_phaser(&g->fx, l, r, n, rate, depth, 0.35f, mix); break;
-        default: tremolo(g, l, r, n, rate, depth, mix); break;
+    for (int k = 0; k < GFX_POST_N; k++) {
+        if (post[k] == GFX_POST_MOD && param_geti(P_GFX_MOD_ON)) {
+            float rate = param_s(P_GFX_MOD_RATE), depth = param_s(P_GFX_MOD_DEPTH), mix = param_s(P_GFX_MOD_MIX);
+            switch (param_geti(P_GFX_MOD_TYPE)) {
+            case 0: fx_chorus(&g->fx, l, r, n, rate, depth, mix); break;
+            case 1: fx_phaser(&g->fx, l, r, n, rate, depth, 0.35f, mix); break;
+            default: tremolo(g, l, r, n, rate, depth, mix); break;
+            }
+        } else if (post[k] == GFX_POST_DLY && param_geti(P_GFX_DLY_ON)) {
+            fx_delay(&g->fx, l, r, n, fx_delay_seconds(param_geti(P_GFX_DLY_SYNC), param_s(P_GFX_DLY_TIME), bpm),
+                     param_s(P_GFX_DLY_FB), param_s(P_GFX_DLY_MIX), 0);
+        } else if (post[k] == GFX_POST_REV && param_geti(P_GFX_REV_ON)) {
+            fx_reverb(&g->fx, l, r, n, param_s(P_GFX_REV_SIZE), 0.45f, param_s(P_GFX_REV_MIX));
         }
     }
-    if (param_geti(P_GFX_DLY_ON))
-        fx_delay(&g->fx, l, r, n, fx_delay_seconds(param_geti(P_GFX_DLY_SYNC), param_s(P_GFX_DLY_TIME), bpm),
-                 param_s(P_GFX_DLY_FB), param_s(P_GFX_DLY_MIX), 0);
-    if (param_geti(P_GFX_REV_ON)) fx_reverb(&g->fx, l, r, n, param_s(P_GFX_REV_SIZE), 0.45f, param_s(P_GFX_REV_MIX));
+}
+
+/* código de Lehmer: code em 0..n!-1 <-> ordem dos números 0..n-1 */
+void gtrfx_order_decode(int code, int n, int *order)
+{
+    int left[8], m = n, fact = 1;
+    for (int i = 0; i < n; i++) left[i] = i;
+    for (int i = 2; i < n; i++) fact *= i;
+    int total = fact * n;
+    if (code < 0 || code >= total) code = 0;
+    for (int i = 0; i < n; i++) {
+        int k = fact ? code / fact : 0;
+        code = fact ? code % fact : 0;
+        order[i] = left[k];
+        for (int j = k; j < m - 1; j++) left[j] = left[j + 1];
+        m--;
+        if (m > 1) fact /= m;
+    }
+}
+
+int gtrfx_order_encode(const int *order, int n)
+{
+    int code = 0;
+    for (int i = 0; i < n; i++) {
+        int smaller = 0;
+        for (int j = i + 1; j < n; j++) smaller += order[j] < order[i];
+        code = code * (n - i) + smaller;
+    }
+    return code;
 }

@@ -392,7 +392,10 @@ the same interface for both, or ASIO, is still the lowest-latency setup.
   pedals, in this order, while the synth uses the Effects tab. They are on
   two pages (switch at the top right): **Antes do amp** (before the amp) and
   **Amp e efeitos** (amp and effects); the number on each page shows how
-  many of its pedals are on.
+  many of its pedals are on. The arrows at the bottom of each pedal move it
+  earlier or later: the four before the amp in any order (wah after the
+  drive, octave after the wah...), and modulation, delay and reverb in any
+  order after the amp. The order is saved in presets and can be undone.
   - **Dinâmica** (Dynamics): noise gate (cuts hiss between notes; off at the
     minimum) and compressor (**Sustain**).
   - **Oitava** (Octave): **Oitavas** mixes one or two octaves below, one

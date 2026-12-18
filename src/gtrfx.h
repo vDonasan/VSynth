@@ -80,6 +80,15 @@ float gtrfx_auto_gain(const GtrFx *g);
    thread de áudio. Devolve o número de amostras usadas ou < 0 (erro). */
 int  gtrfx_load_user_ir(GtrFx *g, const char *path);
 int  gtrfx_user_ir_len(GtrFx *g);
+/* Ordem dos pedais. Antes do amp (mono): 0 Dinâmica, 1 Oitava, 2 Wah,
+   3 Drive, numa das 24 ordens (P_GFX_ORDER_PRE). Depois do amp (estéreo):
+   0 Modulação, 1 Delay, 2 Reverb, numa das 6 ordens (P_GFX_ORDER_POST).
+   O número guardado é a posição da ordem na lista de todas as ordens
+   (código de Lehmer): 0 = a ordem de sempre. */
+enum { GFX_PRE_DYN, GFX_PRE_OCT, GFX_PRE_WAH, GFX_PRE_DRIVE, GFX_PRE_N };
+enum { GFX_POST_MOD, GFX_POST_DLY, GFX_POST_REV, GFX_POST_N };
+void gtrfx_order_decode(int code, int n, int *order);
+int  gtrfx_order_encode(const int *order, int n);
 /* posição atual do wah (0..1), para a tela */
 float gtrfx_wah_pos(GtrFx *g);
 /* relê o sua-ir.wav da pasta de dados se ele mudou (outro plugin ou o app

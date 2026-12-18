@@ -981,5 +981,11 @@ const I18nPair I18N_EN[] = {
     {"Oitava acima junto com a corda, chorus leve e reverb: violão de 12 cordas", "Octave up with the string, light chorus and reverb: a 12-string guitar"},
     {"Solo com whammy", "Whammy lead"},
     {"Lead com whammy de uma oitava: mova o knob Pedal (ou um pedal MIDI pelo MIDI learn)", "Lead with a one-octave whammy: move the Pedal knob (or a MIDI pedal through MIDI learn)"},
+    {"Mover para antes (o som passa por ele mais cedo)", "Move earlier (the sound goes through it sooner)"},
+    {"Mover para depois (o som passa por ele mais tarde)", "Move later (the sound goes through it later)"},
+    {"Ordem antes do amp", "Order before the amp"},
+    {"Ordem dos efeitos", "Effects order"},
+    {"Ordem dos pedais antes do amp (Dinâmica, Oitava, Wah, Drive), mudada pelas setas embaixo de cada pedal.", "Order of the pedals before the amp (Dynamics, Octave, Wah, Drive), changed with the arrows under each pedal."},
+    {"Ordem dos efeitos depois do amp (Modulação, Delay, Reverb), mudada pelas setas embaixo de cada pedal.", "Order of the effects after the amp (Modulation, Delay, Reverb), changed with the arrows under each pedal."},
 };
 const int I18N_EN_COUNT = (int)(sizeof I18N_EN / sizeof I18N_EN[0]);
