@@ -951,5 +951,6 @@ const I18nPair I18N_EN[] = {
     {"Baião", "Baião"},
     {"Ijexá", "Ijexá"},
     {"Afro-cubano", "Afro-Cuban"},
+    {"(quieto: a bateria marca o tempo)", "(quiet: the drums keep time)"},
 };
 const int I18N_EN_COUNT = (int)(sizeof I18N_EN / sizeof I18N_EN[0]);

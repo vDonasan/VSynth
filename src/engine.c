@@ -542,7 +542,8 @@ static int gtr_feed(Engine *e, const float *in, int n)
 static void metronome(Engine *e, float *l, float *r, int n, float bpm, float master)
 {
     double spb = 60.0 / bpm * e->sr;
-    int on = param_geti(P_METRO_ON);
+    /* com a bateria tocando, o metrônomo fica quieto (ela já marca o tempo) */
+    int on = param_geti(P_METRO_ON) && !e->drums.playing;
     float vol = param_s(P_METRO_VOL) * 0.5f;
     float decay = expf(-1.0f / (0.025f * e->sr));
     for (int i = 0; i < n; i++) {

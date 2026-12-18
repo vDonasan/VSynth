@@ -444,7 +444,8 @@ the same interface for both, or ASIO, is still the lowest-latency setup.
   the drums back to bar 1 and closing it ends the loop at the end of a bar
   (pressed just after a bar line, it cuts there; otherwise it records to the
   end of the bar). The drums are not recorded into the loop (they keep
-  playing under it) but they are in the WAV recording.
+  playing under it) but they are in the WAV recording. While the drums play,
+  the metronome stays quiet (it comes back when they stop).
 - **Saída MIDI** (MIDI out): in **Enviar** (Send), choose **Guitarra** (only
   the played guitar note, with bends) or **Tudo** (also keyboard, harmony and
   arpeggio). Then choose the destination:

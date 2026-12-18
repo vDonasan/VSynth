@@ -2514,6 +2514,17 @@ static void test_drums(void)
         }
         results[c] = e.looper.len;
     }
+    /* metrônomo ligado com a bateria tocando: não clica */
+    param_set(P_METRO_ON, 1);
+    float clicks = 0;
+    for (int b = 0; b < (int)(SR * 2) / 256; b++) { engine_process(&e, in, 1, out, 256); clicks = fmaxf(clicks, e.click_env); }
+    int quiet = clicks == 0;
+    param_set(P_DRUM_ON, 0);
+    for (int b = 0; b < (int)(SR * 2) / 256; b++) { engine_process(&e, in, 1, out, 256); clicks = fmaxf(clicks, e.click_env); }
+    quiet &= clicks > 0;
+    param_set(P_METRO_ON, 0);
+    printf("  metrônomo quieto com a bateria, volta sem ela %s\n", quiet ? "ok" : "ERRO");
+    CHECK(quiet, "metrônomo e bateria juntos");
     double peak = 0;
     for (int i = 0; i < e.looper.len; i++) peak = fmax(peak, fabs(e.looper.l[i]));
     engine_free(&e);

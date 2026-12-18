@@ -1880,6 +1880,9 @@ static void tempo_card(Gui *g, Rectangle r)
     ui_tooltip(tap, "Clique no ritmo da música (3 ou 4 vezes) para acertar o BPM.");
     float y = tap.y + tap.height + 16;
     ui_text("Metrônomo", r.x + 14, y + 4, 12.5f, UI_REGULAR, C_TEXT);
+    if (param_geti(P_METRO_ON) && param_geti(P_DRUM_ON)) {
+        ui_text("(quieto: a bateria marca o tempo)", r.x + 92, y + 5, 10.5f, UI_REGULAR, C_TEXT2);
+    }
     ui_param_switch((Rectangle){r.x + r.width - 58, y, 44, 24}, P_METRO_ON, C_AMBER);
     if (r.height < 220) return; /* aba Looper: o volume fica no cartão da bateria */
     ui_knob(r.x + r.width / 2, y + 76, 44, P_METRO_VOL, C_AMBER, "Vol. metrônomo");
