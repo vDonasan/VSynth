@@ -1998,7 +1998,9 @@ static void drums_card(Gui *g, Rectangle r)
             set_status(g, "Não deu para carregar o kit da bateria");
         }
     }
-    if (!was && param_geti(P_DRUM_ON)) set_status(g, "Bateria ligada: o andamento é o BPM acima");
+    if (!was && param_geti(P_DRUM_ON))
+        set_status(g, PLUGIN ? "Bateria ligada: toca quando a DAW toca, no tempo e no compasso do projeto"
+                             : "Bateria ligada: o andamento é o BPM acima");
     float x = r.x + 14, w = r.width - 28, y = r.y + 40;
     int st = param_geti(P_DRUM_STYLE);
     Rectangle sr = {x, y, w, 30};
@@ -2019,15 +2021,55 @@ static void drums_card(Gui *g, Rectangle r)
     if (ui_button(fb, "Virada", filling ? UI_BTN_AMBER : UI_BTN_NORMAL) && param_geti(P_DRUM_ON)) drums_fill(d);
     ui_tooltip(fb, "Faz uma virada no próximo compasso (e bate o prato no seguinte).");
     y += 42;
-    ui_text("Junto com o looper", x, y + 4, 12.5f, UI_REGULAR, C_TEXT);
-    Rectangle ls = {x + w - 44, y, 44, 24};
-    ui_param_switch(ls, P_DRUM_LOOP_SYNC, C_GREEN);
-    ui_tooltip((Rectangle){x, y, w, 24}, param_help(P_DRUM_LOOP_SYNC));
-    y += 36;
-    ui_knob(x + w * 0.27f, y + 36, 40, P_DRUM_VOL, C_GREEN, "Vol. bateria");
-    ui_knob(x + w * 0.73f, y + 36, 40, P_METRO_VOL, C_AMBER, "Vol. metrônomo");
+    if (PLUGIN) {
+        ui_knob(x + w * 0.5f, y + 50, 44, P_DRUM_VOL, C_GREEN, "Vol. bateria");
+    } else {
+        ui_text("Junto com o looper", x, y + 4, 12.5f, UI_REGULAR, C_TEXT);
+        Rectangle ls = {x + w - 44, y, 44, 24};
+        ui_param_switch(ls, P_DRUM_LOOP_SYNC, C_GREEN);
+        ui_tooltip((Rectangle){x, y, w, 24}, param_help(P_DRUM_LOOP_SYNC));
+        y += 36;
+        ui_knob(x + w * 0.27f, y + 36, 40, P_DRUM_VOL, C_GREEN, "Vol. bateria");
+        ui_knob(x + w * 0.73f, y + 36, 40, P_METRO_VOL, C_AMBER, "Vol. metrônomo");
+    }
     ui_text("Grooves: Groove MIDI Dataset (Google, CC BY 4.0)", x, r.y + r.height - 32, 10, UI_REGULAR, C_TEXT2);
     ui_text("Kit: MuldjordKit (DrumGizmo, CC BY 4.0)", x, r.y + r.height - 18, 10, UI_REGULAR, C_TEXT2);
+}
+
+/* plugin: a bateria segue o transporte da DAW */
+static void tab_drums_plugin(Gui *g)
+{
+    Rectangle area = {324, 118, 944, 446};
+    Rectangle c = {area.x, area.y, 360, area.height};
+    drums_card(g, c);
+    Rectangle info = {c.x + c.width + 10, area.y, area.width - c.width - 10, area.height};
+    ui_card(info, "COMO FUNCIONA NA DAW", C_GREEN);
+    float x = info.x + 18, y = info.y + 48;
+    static const char *L[] = {
+        "Grooves tocados por bateristas de verdade, num kit acústico gravado.",
+        "",
+        "1. Ligue a bateria e escolha o estilo.",
+        "2. Dê play na DAW: a bateria toca junto, no tempo do projeto,",
+        "   começando no compasso em que a música está.",
+        "3. Parou a DAW, a bateria para. Pulou para outro ponto, ela vai junto.",
+        "4. Viradas a cada 4 ou 8 compassos da música, ou no botão Virada.",
+        "",
+        "O compasso 1 da DAW é o começo do groove (compassos de 4 tempos).",
+        "Para gravar a bateria numa faixa, use a saída deste plugin.",
+    };
+    for (unsigned i = 0; i < sizeof L / sizeof L[0]; i++, y += 22)
+        if (L[i][0]) ui_text(L[i], x, y, 12.5f, i == 0 ? UI_SEMIBOLD : UI_REGULAR, i == 0 ? C_TEXT : C_TEXT2);
+    /* compasso e tempo agora */
+    Drums *d = &g->e->drums;
+    Rectangle st = {x, info.y + info.height - 96, 260, 70};
+    ui_panel(st, 12, C_WELL, C_BORDER);
+    bool playing = d->playing;
+    char t[64];
+    if (playing) snprintf(t, sizeof t, tr("compasso %d"), atomic_load(&d->st_bar) + 1);
+    else snprintf(t, sizeof t, "%s", tr(param_geti(P_DRUM_ON) ? "esperando o play da DAW" : "desligada"));
+    ui_text(t, st.x + 14, st.y + 12, 14, UI_BOLD, playing ? C_GREEN : C_TEXT2);
+    int beat = atomic_load(&d->st_beat);
+    for (int i = 0; i < 4; i++) ui_led(st.x + 22 + i * 22.0f, st.y + 50, 6, playing && i == beat, i == 0 ? C_GREEN : C_TEXT);
 }
 
 static void tab_looper(Gui *g)
@@ -2751,9 +2793,10 @@ static void draw_tabs(Gui *g)
     ui_panel(bar, 12, C_PANEL, C_BORDER);
     static const char *names[] = {"Som", "Efeitos", "Modulação", "Arp / Harmonia", "Looper", "Saída MIDI", "Guitarra"};
     /* no plugin não há looper (a DAW grava) */
-    static const int app_tabs[] = {0, 1, 6, 2, 3, 4, 5}, plugin_tabs[] = {0, 1, 6, 2, 3, 5};
+    /* no plugin não há looper (a DAW grava): no lugar dele fica a bateria */
+    static const int app_tabs[] = {0, 1, 6, 2, 3, 4, 5}, plugin_tabs[] = {0, 1, 6, 2, 3, 4, 5};
     const int *ids = PLUGIN ? plugin_tabs : app_tabs;
-    int n = PLUGIN ? 6 : 7;
+    int n = 7;
     float w = (bar.width - 8 - (n - 1) * 4) / n;
     for (int k = 0; k < n; k++) {
         int i = ids[k];
@@ -2761,7 +2804,7 @@ static void draw_tabs(Gui *g)
         bool on = g->tab == i, hov = ui_hover(t);
         if (on) { ui_rect(t, 9, C_AMBER_BG); ui_rect_lines(t, 9, 1, (Color){92, 68, 22, 255}); }
         else if (hov) ui_rect(t, 9, C_CTRL);
-        ui_text_center(names[i], t, 13, on ? UI_SEMIBOLD : UI_REGULAR, on ? C_AMBER_HI : C_TEXT3);
+        ui_text_center(PLUGIN && i == 4 ? "Bateria" : names[i], t, 13, on ? UI_SEMIBOLD : UI_REGULAR, on ? C_AMBER_HI : C_TEXT3);
         if (ui_clicked(t)) g->tab = i;
     }
 }
@@ -3030,7 +3073,7 @@ static void gui_frame(Gui *g)
     case 1: tab_effects(g); break;
     case 2: tab_modulation(g); break;
     case 3: tab_arp(g); break;
-    case 4: tab_looper(g); break;
+    case 4: if (PLUGIN) tab_drums_plugin(g); else tab_looper(g); break;
     case 5: tab_midi_out(g); break;
     case 6: tab_guitar(g); break;
     }

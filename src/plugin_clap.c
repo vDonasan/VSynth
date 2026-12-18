@@ -297,6 +297,7 @@ static bool p_init(const clap_plugin_t *pl)
        activate o refaz se a taxa for outra */
     p->e = calloc(1, sizeof(Engine));
     int ok = p->e && engine_init(p->e, 48000.0f) == 0;
+    if (p->e) p->e->in_plugin = true;
     params_bind(old);
 #ifdef VSYNTH_GUI
     for (int i = 0; i < P_COUNT; i++) atomic_init(&p->seen[i], atomic_load(&p->ps.values[i]));
@@ -335,8 +336,10 @@ static bool p_activate(const clap_plugin_t *pl, double sr, uint32_t min_frames, 
     if (p->e->sr != (float)sr) { /* mesma struct: a tela continua apontando para ela */
         engine_free(p->e);
         ok = engine_init(p->e, (float)sr) == 0;
+        p->e->in_plugin = true;
     }
     if (ok) {
+        if (param_geti(P_DRUM_ON)) drums_prepare(); /* projeto com a bateria ligada */
         guitar_start(&p->e->guitar);
         atomic_store(&p->e->cap_channel, 0);
         params_smooth_snap();
@@ -613,6 +616,7 @@ static bool st_load(const clap_plugin_t *pl, const clap_istream_t *s)
         while (*k == ' ') k++;
         got += params_read_line(k, eq + 1);
     }
+    if (param_geti(P_DRUM_ON)) drums_prepare();
     params_bind(old);
     free(buf);
     /* os valores mudaram: o host atualiza os controles */

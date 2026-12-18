@@ -2472,6 +2472,36 @@ static void test_drums(void)
     printf("  primeiro golpe %.1f ms do tempo 1 %s\n", lead_ms, ok ? "ok" : "ERRO");
     CHECK(ok, "primeiro golpe fora do tempo");
 
+    /* plugin: segue a DAW. Parada: nada. Tocando do começo: um ciclo = todos os
+       golpes. Pulou para o meio da música: continua do ponto certo. */
+    {
+        params_init();
+        param_set(P_DRUM_ON, 1); param_set(P_DRUM_STYLE, 0); param_set(P_DRUM_FILL_EVERY, 0);
+        params_smooth_snap();
+        drums_init(&d, SR);
+        for (int b = 0; b < 100; b++) drums_process_host(&d, l, r, 256, 120, -1);
+        int ok1 = d.hits == 0;
+        const DrumGroove *g = &DRUM_GROOVES[0];
+        double beats = 0, bpb = 256 * 120.0 / 60.0 / SR;
+        double end = g->bars * 4.0;
+        while (beats + bpb <= end + 1e-9) {
+            memset(l, 0, sizeof l); memset(r, 0, sizeof r);
+            drums_process_host(&d, l, r, 256, 120, beats);
+            beats += bpb;
+        }
+        long long hits_cycle = d.hits;
+        drums_process_host(&d, l, r, 256, 120, 37.3); /* pulo */
+        double want = fmod(37.3 + 0.12, end) + bpb;
+        int ok3 = fabs(d.beat - want) < 1e-6;
+        long long before = d.hits;
+        for (int b = 0; b < 200; b++) drums_process_host(&d, l, r, 256, 120, -1); /* parou */
+        int ok4 = d.hits == before;
+        ok = ok1 && llabs(hits_cycle - g->n) <= 1 && ok3 && ok4;
+        printf("  plugin: parada não toca, um ciclo = %lld de %d golpes, pulo para o tempo 37,3 segue dali, parou parou %s\n",
+               hits_cycle, g->n, ok ? "ok" : "ERRO");
+        CHECK(ok, "bateria não segue a DAW");
+    }
+
     /* viradas a cada 4 compassos: 8 compassos = 2 viradas e 2 pratos depois */
     params_init();
     param_set(P_DRUM_ON, 1); param_set(P_DRUM_STYLE, 8); param_set(P_DRUM_FILL_EVERY, 1);

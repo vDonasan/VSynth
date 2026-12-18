@@ -142,6 +142,7 @@ typedef struct {
     /* plugin: posição da DAW em tempos no começo do bloco (os LFOs no tempo
        do BPM ficam presos à grade da música); < 0 = parada/desconhecida */
     double host_beats;
+    bool   in_plugin;      /* plugin: a bateria segue o transporte da DAW */
     int    chord_map[128]; /* nota de acorde -> nota que tocou (com a oitava da hora) */
 } Engine;
 

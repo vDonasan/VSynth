@@ -446,6 +446,11 @@ the same interface for both, or ASIO, is still the lowest-latency setup.
   end of the bar). The drums are not recorded into the loop (they keep
   playing under it) but they are in the WAV recording. While the drums play,
   the metronome stays quiet (it comes back when they stop).
+  In the **plugin** the drums have their own tab (in place of the looper)
+  and follow the DAW: they play only while the transport plays, in the
+  project's tempo, from the bar where the song is (bar 1 of the project is
+  the start of the groove), and they follow jumps. Their settings are saved
+  with the project.
 - **Saída MIDI** (MIDI out): in **Enviar** (Send), choose **Guitarra** (only
   the played guitar note, with bends) or **Tudo** (also keyboard, harmony and
   arpeggio). Then choose the destination:

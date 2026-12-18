@@ -729,7 +729,8 @@ static void engine_process_inner(Engine *e, const float *in, int in_channels, fl
         if (sync && was == LOOP_EMPTY && e->looper.state == LOOP_RECORDING) drums_restart(&e->drums);
         /* a bateria entra depois do looper: não é gravada no loop (segue tocando
            por baixo), mas vai para a gravação em WAV */
-        drums_process(&e->drums, e->l, e->r, n, bpm);
+        if (e->in_plugin) drums_process_host(&e->drums, e->l, e->r, n, bpm, e->host_beats);
+        else drums_process(&e->drums, e->l, e->r, n, bpm);
         /* o clique do metrônomo à parte: entra no limitador junto (senão
            passava do teto), mas não vai para a gravação */
         float ckl[ENGINE_CHUNK] = {0}, ckr[ENGINE_CHUNK] = {0};

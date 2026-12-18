@@ -952,5 +952,18 @@ const I18nPair I18N_EN[] = {
     {"Ijexá", "Ijexá"},
     {"Afro-cubano", "Afro-Cuban"},
     {"(quieto: a bateria marca o tempo)", "(quiet: the drums keep time)"},
+    {"COMO FUNCIONA NA DAW", "HOW IT WORKS IN THE DAW"},
+    {"Bateria ligada: toca quando a DAW toca, no tempo e no compasso do projeto", "Drums on: they play when the DAW plays, in the project's tempo and bar"},
+    {"Grooves tocados por bateristas de verdade, num kit acústico gravado.", "Grooves played by real drummers, on a recorded acoustic kit."},
+    {"1. Ligue a bateria e escolha o estilo.", "1. Turn the drums on and pick a style."},
+    {"2. Dê play na DAW: a bateria toca junto, no tempo do projeto,", "2. Press play in the DAW: the drums play along, in the project's tempo,"},
+    {"   começando no compasso em que a música está.", "   starting at the bar where the song is."},
+    {"3. Parou a DAW, a bateria para. Pulou para outro ponto, ela vai junto.", "3. Stop the DAW and the drums stop. Jump elsewhere and they follow."},
+    {"4. Viradas a cada 4 ou 8 compassos da música, ou no botão Virada.", "4. Fills every 4 or 8 bars of the song, or with the Fill button."},
+    {"O compasso 1 da DAW é o começo do groove (compassos de 4 tempos).", "Bar 1 of the DAW is the start of the groove (4-beat bars)."},
+    {"Para gravar a bateria numa faixa, use a saída deste plugin.", "To record the drums on a track, use this plugin's output."},
+    {"compasso %d", "bar %d"},
+    {"esperando o play da DAW", "waiting for the DAW's play"},
+    {"desligada", "off"},
 };
 const int I18N_EN_COUNT = (int)(sizeof I18N_EN / sizeof I18N_EN[0]);

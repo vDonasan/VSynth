@@ -81,6 +81,9 @@ void drums_fill(Drums *d);
 void drums_restart(Drums *d);
 /* soma a bateria em l/r; bpm do programa */
 void drums_process(Drums *d, float *l, float *r, int n, float bpm);
+/* plugin: segue a DAW. host_beats = posição no começo do bloco (em tempos,
+   0 = compasso 1), < 0 = parada: a bateria só toca com a DAW tocando */
+void drums_process_host(Drums *d, float *l, float *r, int n, float bpm, double host_beats);
 /* frames por compasso neste BPM (para o looper fechar no compasso) */
 int  drums_bar_frames(const Drums *d, float bpm);
 

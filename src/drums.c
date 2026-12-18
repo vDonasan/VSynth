@@ -166,10 +166,47 @@ static void new_bar(Drums *d, const DrumGroove *g)
     if (was_fill) d->crash_next = 1;
 }
 
-void drums_process(Drums *d, float *l, float *r, int n, float bpm)
+static void drums_run(Drums *d, float *l, float *r, int n, float bpm, double host_beats, bool host);
+
+void drums_process(Drums *d, float *l, float *r, int n, float bpm) { drums_run(d, l, r, n, bpm, -1, false); }
+
+void drums_process_host(Drums *d, float *l, float *r, int n, float bpm, double host_beats)
 {
-    const bool on = param_geti(P_DRUM_ON) && drums_ready();
-    if (on && !d->playing) drums_restart(d);
+    drums_run(d, l, r, n, bpm, host_beats, true);
+}
+
+/* Põe a bateria no ponto da música em que a DAW está (o relógio anda LEAD
+   tempos à frente, como em drums_restart). */
+static void host_align(Drums *d, double host_beats, double L)
+{
+    double c = host_beats + LEAD;
+    double want = fmod(c, L);
+    if (want < 0) want += L;
+    double diff = fabs(want - d->beat);
+    if (diff > L / 2) diff = L - diff;
+    if (d->playing && diff < 0.02) return; /* já está no lugar */
+    d->beat = want;
+    d->bar = (long long)floor(c / 4.0);
+    d->fill_now = -1;
+    d->crash_next = 0;
+    /* caiu exatamente num começo de compasso: decide a virada; no meio, não */
+    d->need_bar = fmod(want, 4.0) < 1e-6;
+}
+
+static void drums_run(Drums *d, float *l, float *r, int n, float bpm, double host_beats, bool host)
+{
+    bool on = param_geti(P_DRUM_ON) && drums_ready();
+    if (host && host_beats < 0) on = false; /* DAW parada */
+    if (on && host) {
+        int gi0 = param_geti(P_DRUM_STYLE);
+        if (gi0 < 0 || gi0 >= DRUM_GROOVE_COUNT) gi0 = 0;
+        if (gi0 != d->groove) {
+            d->groove = gi0;
+            d->groove_gain = g_no_gain ? 1.0f : powf(10.0f, DRUM_GROOVE_GAIN_DB[gi0] / 20.0f);
+            d->playing = false; /* força o alinhamento */
+        }
+        host_align(d, host_beats, DRUM_GROOVES[gi0].bars * 4.0);
+    } else if (on && !d->playing) drums_restart(d);
     d->playing = on;
     if (on) {
         int gi = param_geti(P_DRUM_STYLE);
