@@ -135,7 +135,9 @@ folder (`%APPDATA%\VirtualSynth\presets` on Windows,
 - **More:** WAV recording, tuner, oscilloscope, MIDI learn, sustain pedal,
   tap tempo, full screen (F1), undo/redo of knob and preset changes
   (Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y; Cmd on macOS; a whole knob drag or
-  preset load is one step), tooltips on every control, Portuguese or
+  preset load is one step; in the macOS plugin, Cmd+Z undoes in the plugin
+  while the mouse pointer is over it, otherwise it goes to the DAW),
+  tooltips on every control, Portuguese or
   English interface, and settings remembered between sessions
 - **Low latency:** buffers from 32 samples, exclusive mode (WASAPI), ASIO
   drivers on Windows and a real round-trip latency meter

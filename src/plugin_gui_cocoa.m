@@ -9,6 +9,7 @@ struct PlugWin;
 @interface VSynthView : NSView {
 @public
     struct PlugWin *pw;
+    int release_mods; /* Cmd+Z sem o teclado: solta o Cmd depois do quadro */
 }
 @end
 
@@ -147,7 +148,33 @@ static int map_key(unsigned short code, NSString *chars)
 }
 - (void)flagsChanged:(NSEvent *)e
 {
-    rls_key(pw->ctx, KEY_LEFT_SHIFT, ([e modifierFlags] & NSEventModifierFlagShift) != 0);
+    NSEventModifierFlags f = [e modifierFlags];
+    rls_key(pw->ctx, KEY_LEFT_SHIFT, (f & NSEventModifierFlagShift) != 0);
+    rls_key(pw->ctx, KEY_LEFT_SUPER, (f & NSEventModifierFlagCommand) != 0);
+    rls_key(pw->ctx, KEY_LEFT_CONTROL, (f & NSEventModifierFlagControl) != 0);
+}
+/* Cmd+Z / Cmd+Shift+Z / Cmd+Y: o macOS manda os atalhos com Cmd por aqui,
+   para todas as views da janela, antes do menu Editar da DAW. O plugin não
+   fica com o teclado (para os atalhos da DAW funcionarem), então a regra é
+   o mouse: com o ponteiro em cima do plugin, desfaz no plugin; fora dele,
+   o atalho segue para a DAW. */
+- (BOOL)performKeyEquivalent:(NSEvent *)e
+{
+    NSEventModifierFlags f = [e modifierFlags];
+    NSPoint m = [self convertPoint:[[self window] mouseLocationOutsideOfEventStream] fromView:nil];
+    if (!(f & NSEventModifierFlagCommand) || !NSPointInRect(m, [self bounds])) return [super performKeyEquivalent:e];
+    NSString *c = [e charactersIgnoringModifiers];
+    if ([c length] != 1) return [super performKeyEquivalent:e];
+    unichar ch = [c characterAtIndex:0];
+    int k = (ch == 'z' || ch == 'Z') ? KEY_Z : ((ch == 'y' || ch == 'Y') ? KEY_Y : 0);
+    if (!k) return [super performKeyEquivalent:e];
+    rls_key(pw->ctx, KEY_LEFT_SUPER, true);
+    rls_key(pw->ctx, KEY_LEFT_SHIFT, (f & NSEventModifierFlagShift) != 0);
+    rls_key(pw->ctx, k, true);
+    rls_key(pw->ctx, k, false); /* o "apertou" fica guardado até o próximo quadro */
+    /* sem o teclado, o soltar do Cmd não chega aqui: solta depois do quadro */
+    if ([[self window] firstResponder] != self) release_mods = 2;
+    return YES;
 }
 - (void)tick:(NSTimer *)t
 {
@@ -202,6 +229,10 @@ void plugwin_tick(PlugWin *p)
     rls_new_frame(p->ctx);
     p->frame(p->user);
     rls_bind(old);
+    if (p->view->release_mods > 0 && --p->view->release_mods == 0) { /* Cmd+Z já foi visto: solta o Cmd */
+        rls_key(p->ctx, KEY_LEFT_SUPER, false);
+        rls_key(p->ctx, KEY_LEFT_SHIFT, false);
+    }
     int x, y, w, h;
     if (!rls_dirty(p->ctx, &x, &y, &w, &h)) return; /* nada mudou: nada a redesenhar */
     float ratio = p->view.window ? (float)p->view.window.backingScaleFactor : 1.0f;
