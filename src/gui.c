@@ -500,6 +500,31 @@ static void drain_recording(Gui *g)
     }
 }
 
+/* salva o que está no looper (sem o volume do loop e sem a bateria) */
+static void save_loop(Gui *g)
+{
+    Looper *lp = &g->e->looper;
+    int len = lp->len, st = lp->state;
+    if (len <= 0 || st == LOOP_EMPTY || st == LOOP_RECORDING) {
+        set_status(g, st == LOOP_RECORDING ? "Feche o loop antes de salvar" : "Nada gravado no looper ainda");
+        return;
+    }
+    float *buf = malloc(sizeof(float) * 2 * (size_t)len);
+    if (!buf) return;
+    for (int i = 0; i < len; i++) { buf[2 * i] = lp->l[i]; buf[2 * i + 1] = lp->r[i]; }
+    MakeDirectory(REC_DIR);
+    char path[1200], stamp[32];
+    time_t t = time(NULL);
+    strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", localtime(&t));
+    snprintf(path, sizeof path, REC_DIR "/loop-%s.wav", stamp);
+    int ok = wav_write_stereo(path, buf, (unsigned)len, (int)g->e->sr) == 0;
+    free(buf);
+    char m[1400];
+    if (ok) snprintf(m, sizeof m, tr("Loop salvo: %s (%.1f s)"), path, len / g->e->sr);
+    else snprintf(m, sizeof m, "%s", tr("Não foi possível criar o arquivo WAV"));
+    set_status(g, m);
+}
+
 static void toggle_recording(Gui *g)
 {
     if (!recorder_active(&g->rec)) {
@@ -2113,7 +2138,10 @@ static void tab_looper(Gui *g)
     if (ui_button((Rectangle){bx, c.y + 192, hw, 40}, "@undo Desfazer", UI_BTN_NORMAL)) looper_command(lp, LCMD_UNDO);
     if (ui_button((Rectangle){bx + hw + 8, c.y + 192, hw, 40}, "@trash Limpar", UI_BTN_NORMAL)) looper_command(lp, LCMD_CLEAR);
     ui_tooltip((Rectangle){bx, c.y + 192, hw, 40}, "Apaga só a última camada gravada por cima.");
-    ui_knob(bx + bw / 2, c.y + 286, 46, P_LOOP_VOL, C_RED, "Volume do loop");
+    ui_knob(bx + bw * 0.25f, c.y + 286, 46, P_LOOP_VOL, C_RED, "Volume do loop");
+    Rectangle sb = {bx + bw * 0.5f, c.y + 266, bw * 0.5f, 40};
+    ui_tooltip(sb, "Salva o loop como .wav na pasta gravacoes (loop-data-hora.wav), para usar depois ou levar para a DAW. A bateria não vai junto.");
+    if (ui_button(sb, "@save Salvar loop", UI_BTN_NORMAL)) save_loop(g);
 
     ui_panel((Rectangle){c.x + 14, c.y + c.height - 82, c.width - 28, 68}, 10, C_WELL, C_BORDER);
     ui_text("1. Gravar e toque uma base.   2. Fechar o loop: ela passa a repetir.", c.x + 28, c.y + c.height - 70, 12, UI_REGULAR, C_TEXT2);

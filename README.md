@@ -436,7 +436,9 @@ the same interface for both, or ASIO, is still the lowest-latency setup.
   harmonizes any input.
 - **Looper:** **Gravar** (Record) → play → **Fechar o loop** (Close loop) →
   **Gravar por cima** (Overdub)... The **Enter** key presses the big button, so
-  you don't have to let go of the guitar.
+  you don't have to let go of the guitar. **Salvar loop** (Save loop) writes what is in the
+  looper to `gravacoes/loop-<date>-<time>.wav` (16-bit stereo, without the
+  loop volume and without the drums), to keep or take to a DAW.
 - **Bateria** (Drums, in the Looper tab): turn it on and pick a style. The
   grooves were played by real drummers (Groove MIDI Dataset) and sound on a
   recorded acoustic kit (MuldjordKit); each hit keeps the drummer's own

@@ -965,5 +965,11 @@ const I18nPair I18N_EN[] = {
     {"compasso %d", "bar %d"},
     {"esperando o play da DAW", "waiting for the DAW's play"},
     {"desligada", "off"},
+    {"@save Salvar loop", "@save Save loop"},
+    {"Salvar loop", "Save loop"},
+    {"Feche o loop antes de salvar", "Close the loop before saving"},
+    {"Nada gravado no looper ainda", "Nothing recorded in the looper yet"},
+    {"Loop salvo: %s (%.1f s)", "Loop saved: %s (%.1f s)"},
+    {"Salva o loop como .wav na pasta gravacoes (loop-data-hora.wav), para usar depois ou levar para a DAW. A bateria não vai junto.", "Saves the loop as a .wav in the gravacoes folder (loop-date-time.wav), to use later or take to a DAW. The drums are not included."},
 };
 const int I18N_EN_COUNT = (int)(sizeof I18N_EN / sizeof I18N_EN[0]);
